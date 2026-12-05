@@ -18,10 +18,10 @@
   let wiModuleCache = null;
   let toastTimer = null;
   let autocloseBound = false;
+  let autoHideRunning = false;
   let navPage = 1;
   let navQuery = '';
   let ttlTimerHandle = null;
-  let autoHideRunning = false;
 
   // Context & Cache Analyzer state (per active chat session)
   let ctxState = {
@@ -198,8 +198,10 @@
       summaryInstruction: DEFAULT_SUM_INSTRUCTION,
       autocloseEnabled: true,
       contextBarEnabled: true,
+      autoSummarizeEnabled: false,
+      autoSummarizeEvery: 20,
       autoHideEnabled: false,
-      autoHideThreshold: 80,
+      autoHideThresholdPct: 80,
       autoHideKeepLast: 10,
       autoHideSummarize: true,
     };
@@ -220,8 +222,10 @@
     if (!cfg.summaryInstruction) cfg.summaryInstruction = DEFAULT_SUM_INSTRUCTION;
     if (typeof cfg.autocloseEnabled !== 'boolean') cfg.autocloseEnabled = true;
     if (typeof cfg.contextBarEnabled !== 'boolean') cfg.contextBarEnabled = true;
+    if (typeof cfg.autoSummarizeEnabled !== 'boolean') cfg.autoSummarizeEnabled = false;
+    if (typeof cfg.autoSummarizeEvery !== 'number') cfg.autoSummarizeEvery = 20;
     if (typeof cfg.autoHideEnabled !== 'boolean') cfg.autoHideEnabled = false;
-    if (typeof cfg.autoHideThreshold !== 'number') cfg.autoHideThreshold = 80;
+    if (typeof cfg.autoHideThresholdPct !== 'number') cfg.autoHideThresholdPct = 80;
     if (typeof cfg.autoHideKeepLast !== 'number') cfg.autoHideKeepLast = 10;
     if (typeof cfg.autoHideSummarize !== 'boolean') cfg.autoHideSummarize = true;
 
@@ -310,7 +314,7 @@
     }
     if (status === 'rolling') {
       tips.push('Your chat exceeded Context Size, pushing the oldest message off the top and shifting every block after it.');
-      tips.push('Fix: Enable Auto-Hide in Chat Summary (or summarize older messages), or raise Context Size in Quick Preset.');
+      tips.push('Fix: Open Chat Summary → enable Auto-Hide (or Summarize & Hide older messages), or raise Context Size in Quick Preset.');
       return tips;
     }
     if (hasTimeOrDate) {
@@ -531,7 +535,7 @@
 
     if (status === 'rolling') {
       togglePopover('summary');
-      notify('Rolling cutoff — enable Auto-Hide or summarize older messages.', 'Tap-to-Fix', 'info');
+      notify('Rolling cutoff — use Auto-Hide / Chat Summary or raise Context Size.', 'Tap-to-Fix', 'info');
       return;
     }
 
@@ -599,7 +603,7 @@
     const chat = getCtx().chat || [];
     const blocks = [{ index: 0, role: 'system', content: 'System + Card', tokens: 1200 }];
     chat.forEach((m, i) => {
-      if (!m || m.is_system) return;
+      if (m?.is_system) return;
       blocks.push({
         index: i + 1,
         role: m?.is_user ? 'user' : 'assistant',
@@ -805,8 +809,10 @@
       return;
     }
 
-    // Only count visible (non-hidden) messages
-    const joined = chat.filter(m => m && !m.is_system).map(m => m.mes || '').join('\n');
+    const joined = chat
+      .filter(m => m && !m.is_system)
+      .map(m => m.mes || '')
+      .join('\n');
     const tokens = await countTokensSafe(joined);
     ctxState.usedTokens = Math.min(tokens, max);
     ctxState.isExact = false;
@@ -846,6 +852,216 @@
     };
     refreshChatTokenEstimate();
     if (activePopover === 'cache') renderCachePopover();
+  }
+
+  // === Auto-Hide Context Guard (Batch Cut + Optional Summarize) ===
+  function getVisibleChatIndices() {
+    const chat = Array.isArray(getCtx().chat) ? getCtx().chat : [];
+    const indices = [];
+    for (let i = 0; i < chat.length; i++) {
+      if (chat[i] && !chat[i].is_system) indices.push(i);
+    }
+    return indices;
+  }
+
+  async function hideMessageIndices(indices) {
+    if (!indices.length) return;
+    const first = indices[0];
+    const last = indices[indices.length - 1];
+    const cmd = first === last ? `/hide ${first}` : `/hide ${first}-${last}`;
+    const ok = await runSlash(cmd);
+
+    if (!ok) {
+      const ctx = getCtx();
+      const chat = ctx.chat || [];
+      for (const idx of indices) {
+        if (chat[idx]) chat[idx].is_system = true;
+        const mesEl = document.querySelector(`#chat .mes[mesid="${idx}"]`);
+        if (mesEl) mesEl.setAttribute('is_system', 'true');
+      }
+      await ctx.saveChat?.();
+    }
+  }
+
+  async function unhideAllMessages() {
+    const ctx = getCtx();
+    const chat = Array.isArray(ctx.chat) ? ctx.chat : [];
+    if (!chat.length) {
+      notify('Chat is empty.', 'Auto-Hide', 'warning');
+      return;
+    }
+
+    const ok = await runSlash(`/unhide 0-${chat.length - 1}`);
+    if (!ok) {
+      chat.forEach((m, idx) => {
+        if (m && m.is_system) {
+          m.is_system = false;
+          const mesEl = document.querySelector(`#chat .mes[mesid="${idx}"]`);
+          if (mesEl) mesEl.setAttribute('is_system', 'false');
+        }
+      });
+      await ctx.saveChat?.();
+    }
+
+    await refreshChatTokenEstimate();
+    notify('All messages are now visible in context again.', 'Auto-Hide', 'info');
+    if (activePopover === 'summary') renderSummaryPopover();
+  }
+
+  async function generateSummaryForIndices(indices, instruction) {
+    const ctx = getCtx();
+    const chat = ctx.chat || [];
+    const transcript = indices
+      .map(idx => {
+        const m = chat[idx];
+        return `[#${idx + 1}] ${m?.name || (m?.is_user ? 'User' : 'Character')}: ${(m?.mes || '').trim()}`;
+      })
+      .join('\n\n');
+
+    const firstNum = indices[0] + 1;
+    const lastNum = indices[indices.length - 1] + 1;
+    const prompt = `${instruction}\n\n---\nEXCERPT (Messages #${firstNum} to #${lastNum}):\n${transcript}`;
+
+    let result = '';
+    if (typeof ctx.generateRaw === 'function') {
+      const out = await ctx.generateRaw({ prompt });
+      result = typeof out === 'string' ? out : out?.text || '';
+    } else if (typeof ctx.generateQuietPrompt === 'function') {
+      result = await ctx.generateQuietPrompt(prompt, false, false);
+    } else {
+      throw new Error('No generation API available in this ST version.');
+    }
+
+    result = String(result || '').trim();
+    if (!result) throw new Error('Model returned an empty summary.');
+    return result;
+  }
+
+  async function runBatchHide({ summarize = null, silentIfNone = false, btnEl = null } = {}) {
+    if (autoHideRunning) return;
+    const cfg = getConfig();
+    const shouldSum = summarize === null ? Boolean(cfg.autoHideSummarize) : Boolean(summarize);
+    const keepLast = Math.max(2, Number(cfg.autoHideKeepLast || 10));
+
+    const visible = getVisibleChatIndices();
+    if (visible.length <= keepLast) {
+      if (!silentIfNone) {
+        notify(`Only ${visible.length} visible message(s) — keeping last ${keepLast}, nothing to hide.`, 'Auto-Hide', 'info');
+      }
+      return;
+    }
+
+    const batch = visible.slice(0, visible.length - keepLast);
+    const firstNum = batch[0] + 1;
+    const lastNum = batch[batch.length - 1] + 1;
+
+    autoHideRunning = true;
+    const prevText = btnEl?.textContent || '';
+    if (btnEl) {
+      btnEl.disabled = true;
+      btnEl.textContent = shouldSum ? 'Summarizing & Hiding...' : 'Hiding...';
+    }
+
+    try {
+      if (shouldSum) {
+        notify(`Summarizing #${firstNum}–#${lastNum} before hiding...`, 'Auto-Hide', 'info');
+        const instruction = cfg.summaryInstruction || DEFAULT_SUM_INSTRUCTION;
+        const result = await generateSummaryForIndices(batch, instruction);
+        const st = getChatSummaryState();
+        const header = `[Messages #${firstNum}–#${lastNum}]`;
+        const prev = (st.text || '').trim();
+        const combined = prev ? `${prev}\n\n${header}\n${result}` : `${header}\n${result}`;
+        await saveChatSummaryState({
+          text: combined,
+          lastIdx: Math.max(st.lastIdx ?? -1, batch[batch.length - 1]),
+        });
+      }
+
+      await hideMessageIndices(batch);
+      await refreshChatTokenEstimate();
+
+      notify(
+        shouldSum
+          ? `Summarized & hid #${firstNum}–#${lastNum} (kept last ${keepLast}).`
+          : `Hid #${firstNum}–#${lastNum} (kept last ${keepLast}).`,
+        'Auto-Hide',
+        'success'
+      );
+    } catch (err) {
+      notify(err?.message || 'Auto-Hide failed (messages were not hidden).', 'Auto-Hide Error', 'error');
+    } finally {
+      autoHideRunning = false;
+      if (btnEl) {
+        btnEl.disabled = false;
+        btnEl.textContent = prevText;
+      }
+      if (activePopover === 'summary') renderSummaryPopover();
+    }
+  }
+
+  function checkAutoHideTrigger() {
+    const cfg = getConfig();
+    if (!cfg.autoHideEnabled || autoHideRunning) return;
+
+    const max = Math.max(1, getActiveMaxContext());
+    const pct = Math.round((ctxState.usedTokens / max) * 100);
+    const threshold = Math.max(40, Math.min(98, Number(cfg.autoHideThresholdPct || 80)));
+
+    if (pct >= threshold) {
+      runBatchHide({ summarize: cfg.autoHideSummarize, silentIfNone: true });
+    }
+  }
+
+  let autoSumRunning = false;
+
+  async function runAutoSummarizeStep() {
+    if (autoSumRunning || autoHideRunning) return;
+    const cfg = getConfig();
+    if (!cfg.autoSummarizeEnabled) return;
+
+    const every = Math.max(2, Number(cfg.autoSummarizeEvery || 20));
+    const ctx = getCtx();
+    const chat = Array.isArray(ctx.chat) ? ctx.chat : [];
+    const total = chat.length;
+    if (total === 0) return;
+
+    const st = getChatSummaryState();
+    const lastIdx = Number(st.lastIdx ?? -1);
+    const startIdx = Math.max(0, lastIdx + 1);
+    const unsummarized = total - startIdx;
+
+    if (unsummarized < every) return;
+
+    const indices = [];
+    for (let i = startIdx; i < total; i++) {
+      if (chat[i] && !chat[i].is_system) indices.push(i);
+    }
+    if (!indices.length) return;
+
+    const firstNum = indices[0] + 1;
+    const lastNum = indices[indices.length - 1] + 1;
+
+    autoSumRunning = true;
+    try {
+      notify(`Auto-summarizing #${firstNum}–#${lastNum}...`, 'Auto-Summary', 'info');
+      const instruction = cfg.summaryInstruction || DEFAULT_SUM_INSTRUCTION;
+      const result = await generateSummaryForIndices(indices, instruction);
+      const currSt = getChatSummaryState();
+      const header = `[Messages #${firstNum}–#${lastNum}]`;
+      const prev = (currSt.text || '').trim();
+      const combined = prev ? `${prev}\n\n${header}\n${result}` : `${header}\n${result}`;
+
+      await saveChatSummaryState({
+        text: combined,
+        lastIdx: Math.max(Number(currSt.lastIdx ?? -1), indices[indices.length - 1]),
+      });
+      notify(`Auto-summary saved (#${firstNum}–#${lastNum}).`, 'Auto-Summary', 'success');
+      if (activePopover === 'summary') renderSummaryPopover();
+    } catch (err) {
+      notify(err?.message || 'Auto-summary failed.', 'Auto-Summary Error', 'error');
+    } finally {
+      autoSumRunning = false;
+    }
   }
 
   // === Auto-Close Markdown (Mobile-Safe) ===
@@ -929,7 +1145,7 @@
     });
   }
 
-  // === Per-Chat Summary State, Prompt Injection & Auto-Hide ===
+  // === Per-Chat Summary State & Prompt Injection ===
   function getChatSummaryState() {
     const ctx = getCtx();
     if (!ctx.chatMetadata) {
@@ -999,125 +1215,12 @@
       }
     }
 
-    if (shouldToast && threshold > 0 && count > 0 && count % threshold === 0) {
-      notify(`${count} messages since last summary. Tap the Summary icon to update.`, 'Summary Reminder', 'info');
-    }
-  }
-
-  async function generateSummaryForRange(from1Based, to1Based, mode = 'append', instructionOverride = null) {
-    const ctx = getCtx();
-    const chat = ctx.chat || [];
-    if (!chat.length) throw new Error('Chat is empty.');
-
-    const cfg = getConfig();
-    const st = getChatSummaryState();
-    const activeInstruction = (instructionOverride || cfg.summaryInstruction || DEFAULT_SUM_INSTRUCTION).trim();
-
-    const f = Math.max(1, Math.min(chat.length, parseInt(from1Based, 10) || 1));
-    const t = Math.max(f, Math.min(chat.length, parseInt(to1Based, 10) || chat.length));
-    const slice = chat.slice(f - 1, t);
-
-    const transcript = slice
-      .map((m, i) => `[#${f + i}] ${m.name || (m.is_user ? 'User' : 'Character')}: ${(m.mes || '').trim()}`)
-      .join('\n\n');
-
-    const prompt = `${activeInstruction}\n\n---\nEXCERPT (Messages #${f} to #${t}):\n${transcript}`;
-    let result = '';
-
-    if (typeof ctx.generateRaw === 'function') {
-      const out = await ctx.generateRaw({ prompt });
-      result = typeof out === 'string' ? out : out?.text || '';
-    } else if (typeof ctx.generateQuietPrompt === 'function') {
-      result = await ctx.generateQuietPrompt(prompt, false, false);
-    } else {
-      throw new Error('No generation API available in this ST version.');
-    }
-
-    result = String(result || '').trim();
-    if (!result) throw new Error('Model returned an empty summary.');
-
-    const header = `[Messages #${f}–#${t}]`;
-    const prev = (st.text || '').trim();
-    const combined =
-      mode === 'append' && prev
-        ? `${prev}\n\n${header}\n${result}`
-        : `${header}\n${result}`;
-
-    await saveChatSummaryState({ text: combined, lastIdx: Math.max(st.lastIdx ?? -1, t - 1) });
-    return { f, t, combined };
-  }
-
-  function getVisibleMessageIndices() {
-    const chat = getCtx().chat || [];
-    const indices = [];
-    for (let i = 0; i < chat.length; i++) {
-      if (chat[i] && !chat[i].is_system) indices.push(i);
-    }
-    return indices;
-  }
-
-  async function runAutoHideCycle(isManual = false) {
-    if (autoHideRunning) return;
-
-    const cfg = getConfig();
-    const visible = getVisibleMessageIndices();
-    const keepLast = Math.max(2, parseInt(cfg.autoHideKeepLast, 10) || 10);
-
-    if (visible.length <= keepLast) {
-      if (isManual) {
-        notify(`Only ${visible.length} visible message(s) — nothing to hide (keeping last ${keepLast}).`, 'Auto-Hide', 'info');
+    if (shouldToast && threshold > 0 && count > 0 && count >= threshold) {
+      if (cfg.autoSummarizeEnabled) {
+        runAutoSummarizeStep();
+      } else if (count % threshold === 0) {
+        notify(`${count} messages since last summary. Tap the Summary icon to update.`, 'Summary Reminder', 'info');
       }
-      return;
-    }
-
-    const toHide = visible.slice(0, visible.length - keepLast);
-    const firstIdx = toHide[0];
-    const lastIdx = toHide[toHide.length - 1];
-
-    autoHideRunning = true;
-    try {
-      if (cfg.autoHideSummarize) {
-        notify(`Summarizing messages #${firstIdx + 1}–#${lastIdx + 1} before hiding...`, 'Auto-Hide', 'info');
-        await generateSummaryForRange(firstIdx + 1, lastIdx + 1, 'append');
-      }
-
-      const rangeCmd = firstIdx === lastIdx ? `/hide ${firstIdx}` : `/hide ${firstIdx}-${lastIdx}`;
-      await runSlash(rangeCmd);
-
-      notify(
-        `Hid messages #${firstIdx}–#${lastIdx}${cfg.autoHideSummarize ? ' (summarized)' : ''}. Kept last ${keepLast} visible.`,
-        'Auto-Hide',
-        'success'
-      );
-
-      await refreshChatTokenEstimate();
-      if (activePopover === 'summary') renderSummaryPopover();
-    } catch (err) {
-      notify(err?.message || 'Auto-Hide failed (messages were not hidden).', 'Auto-Hide Error', 'error');
-    } finally {
-      autoHideRunning = false;
-    }
-  }
-
-  async function unhideAllMessages() {
-    const chat = getCtx().chat || [];
-    if (!chat.length) return;
-    await runSlash(`/unhide 0-${chat.length - 1}`);
-    notify('All messages unhidden and restored to context.', 'Auto-Hide', 'info');
-    await refreshChatTokenEstimate();
-    if (activePopover === 'summary') renderSummaryPopover();
-  }
-
-  function checkAutoHideTrigger() {
-    const cfg = getConfig();
-    if (!cfg.autoHideEnabled || autoHideRunning) return;
-
-    const max = Math.max(1, getActiveMaxContext());
-    const pct = Math.round((ctxState.usedTokens / max) * 100);
-    const threshold = Math.max(40, Math.min(98, Number(cfg.autoHideThreshold) || 80));
-
-    if (pct >= threshold) {
-      runAutoHideCycle(false);
     }
   }
 
@@ -1997,14 +2100,15 @@
     drawPrompts('');
   }
 
-  // === 6. Chat Summary + Auto-Hide Popover ===
+  // === 6. Chat Summary & Auto-Hide Popover ===
   function renderSummaryPopover() {
     const pop = document.getElementById('td-popover');
     const ctx = getCtx();
     const cfg = getConfig();
     const st = getChatSummaryState();
-    const totalMsgs = (ctx.chat || []).length;
-    const visibleCount = getVisibleMessageIndices().length;
+    const chat = ctx.chat || [];
+    const totalMsgs = chat.length;
+    const visibleCount = getVisibleChatIndices().length;
     const hiddenCount = Math.max(0, totalMsgs - visibleCount);
 
     const defaultFrom = Math.min(totalMsgs || 1, Math.max(1, (st.lastIdx ?? -1) + 2));
@@ -2013,23 +2117,23 @@
 
     pop.innerHTML = `
       <div class="td-pop-header">
-        <span class="td-pop-heading">Chat Summary</span>
-        <span class="td-pop-count">${unsummarized} unsummarized / ${totalMsgs} total</span>
+        <span class="td-pop-heading">Chat Summary & Auto-Hide</span>
+        <span class="td-pop-count">${unsummarized} new / ${totalMsgs} total</span>
       </div>
       <div class="td-pop-body" id="td-sum-body">
-        <div class="td-acc" id="td-autohide-acc" style="flex-shrink:0;">
-          <button type="button" class="td-acc-head" id="td-autohide-toggle">
+        <div class="td-acc ${cfg.autoHideEnabled ? 'open' : ''}" id="td-ah-acc" style="flex-shrink:0;">
+          <button type="button" class="td-acc-head" id="td-ah-toggle">
             <span class="td-acc-head-left">
               <span class="td-acc-caret">▶</span>
-              <span>Auto-Hide & Context Trim</span>
+              <span>Auto-Hide Context Guard</span>
             </span>
-            <span class="td-pop-count">${cfg.autoHideEnabled ? `ON · ${cfg.autoHideThreshold}%` : 'OFF'}</span>
+            <span class="td-pop-count">${cfg.autoHideEnabled ? `ON · ${cfg.autoHideThresholdPct}%` : 'OFF'}</span>
           </button>
           <div class="td-acc-body">
             <div class="td-toggle-row">
               <div class="td-pop-text">
-                <div class="td-pop-title" style="font-size:12px;">Auto-Hide Old Messages</div>
-                <div class="td-pop-sub" style="font-size:10.5px;">Batch-hide when context hits threshold</div>
+                <div class="td-pop-title" style="font-size:12px;">Auto-Hide Older Messages</div>
+                <div class="td-pop-sub" style="font-size:10.5px;">Batch-hide before hitting context cap</div>
               </div>
               <label class="td-switch">
                 <input type="checkbox" id="td-ah-enabled" ${cfg.autoHideEnabled ? 'checked' : ''}>
@@ -2040,28 +2144,37 @@
             <div class="td-toggle-row">
               <div class="td-pop-text">
                 <div class="td-pop-title" style="font-size:12px;">Summarize Before Hiding</div>
-                <div class="td-pop-sub" style="font-size:10.5px;">Append summary of hidden batch first</div>
+                <div class="td-pop-sub" style="font-size:10.5px;">Auto-append summary, then hide batch</div>
               </div>
               <label class="td-switch">
-                <input type="checkbox" id="td-ah-sum" ${cfg.autoHideSummarize ? 'checked' : ''}>
+                <input type="checkbox" id="td-ah-summarize" ${cfg.autoHideSummarize ? 'checked' : ''}>
                 <span class="td-slider"></span>
               </label>
             </div>
 
             <div class="td-param-grid">
               <div class="td-field-block">
-                <span class="td-field-label">Trigger at (%)</span>
-                <input type="number" min="40" max="98" step="5" class="td-num-input" id="td-ah-thresh" value="${cfg.autoHideThreshold}">
+                <span class="td-field-label">Trigger at Context %</span>
+                <input type="number" min="40" max="98" step="5" class="td-num-input" id="td-ah-pct" value="${cfg.autoHideThresholdPct}">
               </div>
               <div class="td-field-block">
-                <span class="td-field-label">Keep Last N Msgs</span>
+                <span class="td-field-label">Keep Last Visible</span>
                 <input type="number" min="2" max="100" step="2" class="td-num-input" id="td-ah-keep" value="${cfg.autoHideKeepLast}">
               </div>
             </div>
 
-            <div style="display:flex;gap:6px;margin-top:2px;">
-              <button type="button" class="td-btn done" id="td-ah-run-now" style="flex:1;">✦ Trim & Hide Now</button>
-              <button type="button" class="td-btn" id="td-ah-unhide">Unhide All${hiddenCount ? ` (${hiddenCount})` : ''}</button>
+            <div style="font-size:10.5px;color:var(--td-muted);display:flex;justify-content:space-between;">
+              <span>Visible in context: <b style="color:var(--td-text);">${visibleCount}</b></span>
+              <span>Hidden: <b style="color:var(--td-text);">${hiddenCount}</b></span>
+            </div>
+
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="td-btn done" id="td-ah-run-now" style="flex:1;">
+                ${cfg.autoHideSummarize ? '✂ Summarize & Hide Now' : '✂ Hide Older Now'}
+              </button>
+              <button type="button" class="td-btn" id="td-ah-unhide-all" ${hiddenCount === 0 ? 'disabled' : ''}>
+                Unhide All
+              </button>
             </div>
           </div>
         </div>
@@ -2119,9 +2232,20 @@
             </select>
           </div>
           <div class="td-field-block">
-            <span class="td-field-label">Remind Every (0 = off)</span>
+            <span class="td-field-label">Remind / Auto Every (0 = off)</span>
             <input type="number" min="0" step="5" class="td-num-input" id="td-sum-remind" value="${cfg.summaryRemindEvery}">
           </div>
+        </div>
+
+        <div class="td-toggle-row" style="flex-shrink:0;">
+          <div class="td-pop-text">
+            <div class="td-pop-title" style="font-size:12px;">Auto-Summarize (No Hide)</div>
+            <div class="td-pop-sub" style="font-size:10.5px;">Auto-run when new msgs hit threshold above</div>
+          </div>
+          <label class="td-switch">
+            <input type="checkbox" id="td-sum-auto-cb" ${cfg.autoSummarizeEnabled ? 'checked' : ''}>
+            <span class="td-slider"></span>
+          </label>
         </div>
 
         <div style="display:flex;justify-content:space-between;gap:6px;margin-top:2px;flex-shrink:0;">
@@ -2131,50 +2255,51 @@
       </div>
     `;
 
-    // Auto-Hide accordion bindings
-    document.getElementById('td-autohide-toggle').addEventListener('click', () => {
-      document.getElementById('td-autohide-acc').classList.toggle('open');
+    // Auto-Hide Controls
+    document.getElementById('td-ah-toggle')?.addEventListener('click', () => {
+      document.getElementById('td-ah-acc')?.classList.toggle('open');
     });
 
-    document.getElementById('td-ah-enabled').addEventListener('change', (e) => {
+    document.getElementById('td-ah-enabled')?.addEventListener('change', (e) => {
       const curr = getConfig();
       curr.autoHideEnabled = e.target.checked;
       saveConfig(curr);
-      const pill = document.querySelector('#td-autohide-toggle .td-pop-count');
-      if (pill) pill.textContent = curr.autoHideEnabled ? `ON · ${curr.autoHideThreshold}%` : 'OFF';
+      notify(`Auto-Hide Context Guard: ${curr.autoHideEnabled ? 'ON' : 'OFF'}`, 'Auto-Hide', 'info');
+      renderSummaryPopover();
     });
 
-    document.getElementById('td-ah-sum').addEventListener('change', (e) => {
+    document.getElementById('td-ah-summarize')?.addEventListener('change', (e) => {
       const curr = getConfig();
       curr.autoHideSummarize = e.target.checked;
       saveConfig(curr);
+      renderSummaryPopover();
     });
 
-    document.getElementById('td-ah-thresh').addEventListener('change', (e) => {
+    document.getElementById('td-ah-pct')?.addEventListener('change', (e) => {
       const val = Math.max(40, Math.min(98, parseInt(e.target.value, 10) || 80));
       const curr = getConfig();
-      curr.autoHideThreshold = val;
+      curr.autoHideThresholdPct = val;
       saveConfig(curr);
-      const pill = document.querySelector('#td-autohide-toggle .td-pop-count');
-      if (pill && curr.autoHideEnabled) pill.textContent = `ON · ${val}%`;
+      e.target.value = val;
     });
 
-    document.getElementById('td-ah-keep').addEventListener('change', (e) => {
+    document.getElementById('td-ah-keep')?.addEventListener('change', (e) => {
       const val = Math.max(2, Math.min(100, parseInt(e.target.value, 10) || 10));
       const curr = getConfig();
       curr.autoHideKeepLast = val;
       saveConfig(curr);
+      e.target.value = val;
     });
 
-    document.getElementById('td-ah-run-now').addEventListener('click', () => {
-      runAutoHideCycle(true);
+    document.getElementById('td-ah-run-now')?.addEventListener('click', (e) => {
+      runBatchHide({ summarize: getConfig().autoHideSummarize, silentIfNone: false, btnEl: e.currentTarget });
     });
 
-    document.getElementById('td-ah-unhide').addEventListener('click', () => {
+    document.getElementById('td-ah-unhide-all')?.addEventListener('click', () => {
       unhideAllMessages();
     });
 
-    // Summary bindings
+    // Summary Controls
     const fromEl = document.getElementById('td-sum-from');
     const toEl = document.getElementById('td-sum-to');
     const textEl = document.getElementById('td-sum-text');
@@ -2218,12 +2343,23 @@
     });
 
     const runSummary = async (mode) => {
+      const currChat = getCtx().chat || [];
+      if (!currChat.length) {
+        notify('Chat is empty.', 'Summary', 'warning');
+        return;
+      }
+
       const activeInstruction = promptInput.value.trim() || DEFAULT_SUM_INSTRUCTION;
       const currCfg = getConfig();
       if (currCfg.summaryInstruction !== activeInstruction) {
         currCfg.summaryInstruction = activeInstruction;
         saveConfig(currCfg);
       }
+
+      const f = Math.max(1, Math.min(currChat.length, parseInt(fromEl.value, 10) || 1));
+      const t = Math.max(f, Math.min(currChat.length, parseInt(toEl.value, 10) || currChat.length));
+      const indices = [];
+      for (let i = f - 1; i < t; i++) indices.push(i);
 
       const btnAppend = document.getElementById('td-sum-gen-append');
       const btnReplace = document.getElementById('td-sum-gen-replace');
@@ -2232,8 +2368,16 @@
       btnAppend.textContent = 'Summarizing...';
 
       try {
-        const { f, t, combined } = await generateSummaryForRange(fromEl.value, toEl.value, mode, activeInstruction);
+        const result = await generateSummaryForIndices(indices, activeInstruction);
+        const header = `[Messages #${f}–#${t}]`;
+        const prev = textEl.value.trim();
+        const combined =
+          mode === 'append' && prev
+            ? `${prev}\n\n${header}\n${result}`
+            : `${header}\n${result}`;
+
         textEl.value = combined;
+        await saveChatSummaryState({ text: combined, lastIdx: Math.max(st.lastIdx ?? -1, t - 1) });
         notify(`Summarized messages #${f}–#${t}.`, 'Chat Summary', 'success');
         renderSummaryPopover();
       } catch (err) {
@@ -2258,6 +2402,19 @@
       curr.summaryRemindEvery = val;
       saveConfig(curr);
       updateSummaryBadge(false);
+    });
+
+    document.getElementById('td-sum-auto-cb')?.addEventListener('change', (e) => {
+      const curr = getConfig();
+      curr.autoSummarizeEnabled = e.target.checked;
+      saveConfig(curr);
+      notify(
+        curr.autoSummarizeEnabled
+          ? `Auto-Summarize ON (every ${curr.summaryRemindEvery || 20} new msgs).`
+          : 'Auto-Summarize OFF.',
+        'Chat Summary',
+        'info'
+      );
     });
 
     document.getElementById('td-sum-save').addEventListener('click', async () => {
@@ -2720,8 +2877,8 @@
     },
     {
       id: 'summary',
-      name: 'Chat Summary',
-      desc: 'Summarize ranges, Auto-Hide old messages & reminders',
+      name: 'Chat Summary & Auto-Hide',
+      desc: 'Summarize message ranges & auto-hide older messages before hitting context cap',
       icon: 'fa-solid fa-scroll',
       enabledByDefault: true,
       action: () => togglePopover('summary'),
@@ -2729,7 +2886,7 @@
     {
       id: 'cache',
       name: 'Cache Analyzer',
-      desc: 'Inspect context usage, cache breaks, warmer & simulator',
+      desc: 'Inspect context usage, cache breaks, Tap-to-Fix, warmer & simulator',
       icon: 'fa-solid fa-bolt',
       enabledByDefault: true,
       action: () => togglePopover('cache'),
@@ -3091,10 +3248,14 @@
         resetCacheSession();
       });
       ctx.eventSource.on(events.MESSAGE_RECEIVED, () => {
+        const currCfg = getConfig();
+        const willAutoSum = currCfg.autoSummarizeEnabled && getUnsummarizedCount() >= Number(currCfg.summaryRemindEvery || 0) && Number(currCfg.summaryRemindEvery || 0) > 0;
         updateSummaryBadge(true);
         cacheState.providerUsage = extractProviderCacheUsage();
         if (activePopover === 'cache') renderCachePopover();
-        setTimeout(() => checkAutoHideTrigger(), 450);
+        if (!willAutoSum) {
+          setTimeout(() => checkAutoHideTrigger(), 600);
+        }
       });
       ctx.eventSource.on(events.MESSAGE_DELETED, () => {
         updateSummaryBadge(false);
