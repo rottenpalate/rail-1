@@ -2174,30 +2174,59 @@
   }
 
   // === 3. Connection Profiles Popover ===
+  function findConnectionSelectEl() {
+    return (
+      document.getElementById('connection_profiles') ||
+      document.getElementById('connection_manager_profiles') ||
+      document.querySelector('select[name="connection_profiles"]') ||
+      document.querySelector('#connection_profiles_block select') ||
+      document.querySelector('#connection_manager_block select') ||
+      null
+    );
+  }
+
   function getConnectionProfiles() {
     const ctx = getCtx();
-    const cm = ctx.extensionSettings?.connectionManager;
-    const profiles = Array.isArray(cm?.profiles) ? cm.profiles : [];
-    const sel = document.getElementById('connection_profiles') || document.getElementById('connection_manager_profiles');
-    const selectedId = cm?.selectedProfile || sel?.value || '';
+    const ext = ctx.extensionSettings || {};
+    const cm = ext.connectionManager || ext.connection_manager || ext.connectionProfiles || null;
+    const sel = findConnectionSelectEl();
 
-    if (profiles.length) {
-      return profiles.map(pr => ({
-        id: pr.id,
-        name: pr.name || 'Unnamed Profile',
-        subtitle: [pr.api || pr.mode, pr.model].filter(Boolean).join(' / ') || 'Connection profile',
-        isActive: pr.id === selectedId,
-      }));
+    let rawProfiles = [];
+    if (Array.isArray(cm?.profiles)) {
+      rawProfiles = cm.profiles;
+    } else if (cm?.profiles && typeof cm.profiles === 'object') {
+      rawProfiles = Object.values(cm.profiles);
+    } else if (typeof ctx.ConnectionManagerRequestService?.getProfiles === 'function') {
+      try {
+        const res = ctx.ConnectionManagerRequestService.getProfiles();
+        if (Array.isArray(res)) rawProfiles = res;
+      } catch {}
+    }
+
+    const selectedId = String(cm?.selectedProfile || sel?.value || '');
+
+    if (rawProfiles.length) {
+      return rawProfiles
+        .filter(pr => pr && (pr.id || pr.name))
+        .map(pr => {
+          const id = String(pr.id || pr.name);
+          return {
+            id,
+            name: pr.name || 'Unnamed Profile',
+            subtitle: [pr.api || pr.mode, pr.model].filter(Boolean).join(' / ') || 'Connection profile',
+            isActive: id === selectedId,
+          };
+        });
     }
 
     if (sel) {
       return Array.from(sel.options)
         .filter(o => o.value && !/^<.*>$/.test(o.textContent.trim()))
         .map(o => ({
-          id: o.value,
+          id: String(o.value),
           name: o.textContent.trim(),
           subtitle: 'Connection profile',
-          isActive: o.value === sel.value,
+          isActive: String(o.value) === String(sel.value),
         }));
     }
     return [];
@@ -2205,8 +2234,8 @@
 
   async function selectConnectionProfile(prof) {
     pushRecent('recentConnections', prof.id);
-    const sel = document.getElementById('connection_profiles');
-    if (sel) {
+    const sel = findConnectionSelectEl();
+    if (sel && Array.from(sel.options).some(o => String(o.value) === String(prof.id))) {
       sel.value = prof.id;
       sel.dispatchEvent(new Event('change', { bubbles: true }));
     } else {
