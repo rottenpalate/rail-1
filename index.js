@@ -444,6 +444,152 @@
     };
   }
 
+  // === Tap-to-Fix Smart Source Router ===
+  function openPromptManagerDrawer(targetPrompt = null) {
+    closePopover();
+    const drawerContent = document.querySelector('#left-nav-panel, #ai-config-button .drawer-content');
+    const isClosed = !drawerContent || drawerContent.classList.contains('closedDrawer') || getComputedStyle(drawerContent).display === 'none';
+    if (isClosed) {
+      clickFirst(['#ai-config-button .drawer-icon', '#leftNavDrawerIcon', '#ai-config-button']);
+    }
+
+    if (!targetPrompt) {
+      notify('Opened Prompt Manager settings.', 'Tap-to-Fix', 'info');
+      return;
+    }
+
+    setTimeout(() => {
+      const listItems = Array.from(document.querySelectorAll('#completion_prompt_manager_list li.completion_prompt_manager_prompt'));
+      let matchLi = null;
+
+      if (targetPrompt.identifier) {
+        matchLi = listItems.find(li => li.getAttribute('data-pm-identifier') === targetPrompt.identifier);
+      }
+      if (!matchLi && targetPrompt.name) {
+        const want = targetPrompt.name.trim().toLowerCase();
+        matchLi = listItems.find(li => {
+          const nameEl = li.querySelector('.completion_prompt_manager_prompt_name a, .completion_prompt_manager_prompt_name');
+          return (nameEl?.textContent || '').trim().toLowerCase() === want;
+        });
+      }
+
+      if (matchLi) {
+        matchLi.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        matchLi.classList.add('td-find-flash');
+        setTimeout(() => matchLi.classList.remove('td-find-flash'), 1800);
+        const editBtn = matchLi.querySelector('.prompt-manager-edit-action');
+        if (editBtn) editBtn.click();
+        notify(`Opened Prompt: ${targetPrompt.name || targetPrompt.identifier}`, 'Tap-to-Fix', 'success');
+      } else {
+        notify('Opened Prompt Manager (scroll to locate block).', 'Tap-to-Fix', 'info');
+      }
+    }, 180);
+  }
+
+  function findMatchingPresetPrompt(blockContent) {
+    const ctx = getCtx();
+    const prompts = ctx.chatCompletionSettings?.prompts;
+    if (!Array.isArray(prompts) || !blockContent) return null;
+
+    const normBlock = blockContent.replace(/\s+/g, ' ').trim().toLowerCase();
+    if (normBlock.length < 8) return null;
+
+    for (const p of prompts) {
+      const raw = String(p?.content || '').trim();
+      if (raw.length < 10) continue;
+
+      // Strip {{macros}} to match static text segments
+      const staticParts = raw
+        .split(/\{\{[^}]+\}\}/g)
+        .map(s => s.replace(/\s+/g, ' ').trim().toLowerCase())
+        .filter(s => s.length >= 18);
+
+      if (staticParts.some(part => normBlock.includes(part.slice(0, 64)))) {
+        return p;
+      }
+
+      const normPrompt = raw.replace(/\s+/g, ' ').trim().toLowerCase();
+      if (normPrompt.length >= 18 && normPrompt.includes(normBlock.slice(0, 64))) {
+        return p;
+      }
+    }
+    return null;
+  }
+
+  async function jumpToBlockSource(block, status = null) {
+    if (!block) return;
+    const ctx = getCtx();
+    const content = String(block.content || '').trim();
+
+    // 1. Rolling context cutoff -> jump straight to Chat Summary
+    if (status === 'rolling') {
+      togglePopover('summary');
+      notify('Rolling cutoff — summarize older messages or raise Context Size.', 'Tap-to-Fix', 'info');
+      return;
+    }
+
+    // 2. TypeDeck Chat Summary injection
+    if (content.includes('[Story Summary so far]')) {
+      togglePopover('summary');
+      notify('Opened Chat Summary.', 'Tap-to-Fix', 'success');
+      return;
+    }
+
+    // 3. Author's Note match
+    const an = String(ctx.chatMetadata?.note_prompt || '').trim();
+    if (an.length >= 6) {
+      const normAn = an.replace(/\s+/g, ' ').toLowerCase();
+      const normBlock = content.replace(/\s+/g, ' ').toLowerCase();
+      if (normBlock.includes(normAn.slice(0, 48)) || normAn.includes(normBlock.slice(0, 48))) {
+        closePopover();
+        clickFirst(['#option_toggle_AN', '#authors_note_button']);
+        notify("Opened Author's Note.", 'Tap-to-Fix', 'success');
+        return;
+      }
+    }
+
+    // 4. Chat message match (user / assistant)
+    if (block.role === 'user' || block.role === 'assistant') {
+      const chat = Array.isArray(ctx.chat) ? ctx.chat : [];
+      const normBlock = content.replace(/\s+/g, ' ').toLowerCase();
+      const probe = normBlock.slice(0, 72);
+
+      for (let i = chat.length - 1; i >= 0; i--) {
+        const m = chat[i];
+        if (!m || m.is_system) continue;
+        const mesNorm = String(m.mes || '').replace(/\s+/g, ' ').trim().toLowerCase();
+        if (!mesNorm) continue;
+        if (mesNorm === normBlock || (probe.length >= 16 && mesNorm.includes(probe)) || (mesNorm.length >= 16 && normBlock.includes(mesNorm.slice(0, 72)))) {
+          closePopover();
+          await jumpToMessage(i);
+          notify(`Jumped to chat message #${i}.`, 'Tap-to-Fix', 'success');
+          return;
+        }
+      }
+    }
+
+    // 5. Preset Prompt Manager match
+    const matchedPrompt = findMatchingPresetPrompt(content);
+    if (matchedPrompt) {
+      openPromptManagerDrawer(matchedPrompt);
+      return;
+    }
+
+    // 6. Fallback: Block #0 -> Prompt Manager; mid/late system block -> Quick Lore
+    if (block.role === 'system' && block.index <= 1) {
+      openPromptManagerDrawer(null);
+      return;
+    }
+
+    if (block.role === 'system') {
+      togglePopover('worldinfo');
+      notify('Opened Quick Lore (exact source may be squashed or a macro).', 'Tap-to-Fix', 'info');
+      return;
+    }
+
+    openPromptManagerDrawer(null);
+  }
+
   function getSimBaseBlocks() {
     if (cacheState.currPrompt && cacheState.currPrompt.length) {
       return cacheState.currPrompt;
@@ -1945,7 +2091,7 @@
     });
   }
 
-  // === 7. Context & Cache Analyzer Popover (Mobile-Wrapped & Toggleable Sections) ===
+  // === 7. Context & Cache Analyzer Popover (Tap-to-Fix + Mobile-Wrapped) ===
   function renderCachePopover() {
     const pop = document.getElementById('td-popover');
     if (!pop) return;
@@ -1956,6 +2102,7 @@
     const a = cacheState.analysis;
     const provider = cacheState.providerUsage || extractProviderCacheUsage();
     const ttl = getTtlStatus();
+    const blocks = cacheState.currPrompt || [];
 
     const fillClass = pct >= 90 ? 'danger' : pct >= 75 ? 'warn' : '';
 
@@ -2022,6 +2169,9 @@
                   <span class="td-diff-tag new">After</span>
                   <div class="td-diff-text">${escapeHtml(a.diff.after)}</div>
                 </div>
+                <button type="button" class="td-btn done" id="td-jump-break-btn" style="width:100%;margin-top:2px;">
+                  ↗ Open Source to Fix
+                </button>
               </div>
             </div>
           </div>
@@ -2044,7 +2194,6 @@
       `
       : '';
 
-    const blocks = cacheState.currPrompt || [];
     const blockListHtml = blocks.length
       ? `
         <div class="td-acc" id="td-cache-blocks-acc" style="flex-shrink:0;">
@@ -2055,18 +2204,19 @@
             </span>
             <span class="td-pop-count">${cacheState.capturedAt || ''}</span>
           </button>
-          <div class="td-acc-body" style="max-height:160px;overflow-y:auto;">
+          <div class="td-acc-body" style="max-height:170px;overflow-y:auto;">
             ${blocks.map((b, i) => {
               const isBreak = a && a.breakIdx === i;
               const isMatched = a && (a.breakIdx === -1 || i < a.breakIdx);
               const marker = isBreak ? 'break' : isMatched ? 'ok' : 'after';
               return `
-                <div class="td-block-row ${marker}">
+                <button type="button" class="td-block-row ${marker}" data-bidx="${i}" title="Tap to jump to this block's source">
                   <span class="td-block-idx">#${i}</span>
                   <span class="td-block-role">${escapeHtml(b.role)}</span>
                   <span class="td-block-prev">${escapeHtml(stripPreview(b.content).slice(0, 72) || '(empty)')}</span>
                   <span class="td-block-tok">${formatTokens(b.tokens)}</span>
-                </div>
+                  <span class="td-block-go">↗</span>
+                </button>
               `;
             }).join('')}
           </div>
@@ -2134,6 +2284,10 @@
         </div>
 
         ${blockListHtml}
+
+        <div class="td-cache-note" style="flex-shrink:0;">
+          <b>Note:</b> If <b>Squash System Messages</b> is enabled in your preset or a break comes from a dynamic/unresolved <code>{{macro}}</code>, multiple prompts merge into one block so Tap-to-Fix may not pinpoint the single entry—it will open <b>Prompt Manager</b> or <b>Quick Lore</b> instead.
+        </div>
       </div>
     `;
 
@@ -2154,8 +2308,24 @@
       document.getElementById('td-cache-diff-acc')?.classList.toggle('open');
     });
 
+    document.getElementById('td-jump-break-btn')?.addEventListener('click', () => {
+      if (a && a.breakIdx >= 0 && blocks[a.breakIdx]) {
+        jumpToBlockSource(blocks[a.breakIdx], a.status);
+      }
+    });
+
     document.getElementById('td-cache-blocks-toggle')?.addEventListener('click', () => {
       document.getElementById('td-cache-blocks-acc')?.classList.toggle('open');
+    });
+
+    pop.querySelectorAll('.td-block-row[data-bidx]').forEach(row => {
+      row.addEventListener('click', () => {
+        const idx = parseInt(row.dataset.bidx, 10);
+        if (!Number.isNaN(idx) && blocks[idx]) {
+          const isBreakRow = a && a.breakIdx === idx;
+          jumpToBlockSource(blocks[idx], isBreakRow ? a.status : null);
+        }
+      });
     });
 
     const simAcc = document.getElementById('td-sim-acc');
