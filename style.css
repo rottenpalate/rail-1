@@ -880,6 +880,7 @@ body.td-active #send_textarea {
   opacity: 0.35;
   cursor: default;
 }
+
 /* === Context Usage Progress Bar === */
 #td-ctx-bar {
   display: flex;
@@ -1150,3 +1151,42 @@ body.td-active #send_textarea {
   flex-shrink: 0;
   font-variant-numeric: tabular-nums;
 }
+
+/* === Fix Advisor, Cache Warmer & Simulator === */
+.td-fix-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--td-accent) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--td-accent) 26%, transparent);
+}
+
+.td-fix-item {
+  font-size: 11px;
+  line-height: 1.38;
+  color: var(--td-text);
+}
+
+.td-warm-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  background: var(--td-glass-card);
+  border: 1px solid var(--td-border-soft);
+}
+
+.td-sim-result {
+  margin-top: 4px;
+  padding: 8px 9px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--td-base) 55%, transparent);
+  border: 1px solid var(--td-border-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+                  }
