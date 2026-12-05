@@ -44,7 +44,7 @@
 1. Open SillyTavern and go to **Extensions → Install extension**.
 2. Paste the repository URL:
    ```text
-   [https://github.com/rottenpalate/rail-1.git](https://github.com/rottenpalate/rail-1.git)
+   https://github.com/rottenpalate/rail-1.git
    ```
 3. Click **Install** and reload the page.
 
