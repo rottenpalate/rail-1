@@ -2774,21 +2774,83 @@
       syncNativeInput(respEl, parseInt(e.target.value, 10) || curResp);
     });
 
+    const getActivePromptEntries = () => {
+      // 1. Prefer live Prompt Manager DOM if SillyTavern has already rendered it
+      const domItems = Array.from(document.querySelectorAll('#completion_prompt_manager_list li.completion_prompt_manager_prompt'));
+      const fromDom = domItems
+        .map(li => {
+          const nameEl = li.querySelector('.completion_prompt_manager_prompt_name a, .completion_prompt_manager_prompt_name');
+          const toggleBtn = li.querySelector('.prompt-manager-toggle-action');
+          const name = (nameEl?.textContent || '').trim();
+          const isDisabled = li.classList.contains('completion_prompt_manager_prompt_disabled');
+          return {
+            name,
+            isDisabled,
+            hasToggle: Boolean(toggleBtn),
+            toggle: () => toggleBtn.click(),
+          };
+        })
+        .filter(p => p.name && p.hasToggle);
+
+      if (fromDom.length) return fromDom;
+
+      // 2. Auto-sync directly from active preset settings (works before opening ST's Preset drawer)
+      const ctx = getCtx();
+      const oai = ctx.chatCompletionSettings;
+      if (!oai || !Array.isArray(oai.prompts)) return [];
+
+      const byId = new Map(oai.prompts.map(p => [p.identifier, p]));
+      const orders = Array.isArray(oai.prompt_order) ? oai.prompt_order : [];
+      const activeOrderObj =
+        orders.find(o => Number(o?.character_id) === 100001) ||
+        orders.find(o => Number(o?.character_id) === 100000) ||
+        orders[0];
+
+      const orderList = Array.isArray(activeOrderObj?.order) ? activeOrderObj.order : [];
+
+      if (orderList.length) {
+        return orderList
+          .map(entry => {
+            const p = byId.get(entry.identifier);
+            if (!p || !p.name) return null;
+            return {
+              name: String(p.name).trim(),
+              isDisabled: entry.enabled === false,
+              toggle: (checked) => {
+                entry.enabled = Boolean(checked);
+                const liveBtn = document.querySelector(
+                  `#completion_prompt_manager_list li[data-pm-identifier="${CSS.escape(entry.identifier)}"] .prompt-manager-toggle-action`
+                );
+                if (liveBtn) {
+                  liveBtn.click();
+                } else {
+                  ctx.saveSettingsDebounced?.();
+                }
+              },
+            };
+          })
+          .filter(Boolean);
+      }
+
+      return oai.prompts
+        .filter(p => p && p.name && !p.marker)
+        .map(p => ({
+          name: String(p.name).trim(),
+          isDisabled: p.enabled === false,
+          toggle: (checked) => {
+            p.enabled = Boolean(checked);
+            ctx.saveSettingsDebounced?.();
+          },
+        }));
+    };
+
     const drawPrompts = (q = '') => {
       const listEl = document.getElementById('td-pm-list');
       const countEl = document.getElementById('td-pm-count');
       if (!listEl) return;
 
-      const items = Array.from(document.querySelectorAll('#completion_prompt_manager_list li.completion_prompt_manager_prompt'));
       const query = q.trim().toLowerCase();
-
-      const parsed = items.map(li => {
-        const nameEl = li.querySelector('.completion_prompt_manager_prompt_name a, .completion_prompt_manager_prompt_name');
-        const toggleBtn = li.querySelector('.prompt-manager-toggle-action');
-        const name = (nameEl?.textContent || '').trim();
-        const isDisabled = li.classList.contains('completion_prompt_manager_prompt_disabled');
-        return { name, toggleBtn, isDisabled, hasToggle: Boolean(toggleBtn) };
-      }).filter(p => p.name && p.hasToggle && (!query || p.name.toLowerCase().includes(query)));
+      const parsed = getActivePromptEntries().filter(p => !query || p.name.toLowerCase().includes(query));
 
       if (countEl) countEl.textContent = String(parsed.length);
 
@@ -2808,8 +2870,8 @@
             <span class="td-slider"></span>
           </label>
         `;
-        row.querySelector('input').addEventListener('change', () => {
-          p.toggleBtn.click();
+        row.querySelector('input').addEventListener('change', (e) => {
+          p.toggle(e.target.checked);
         });
         listEl.appendChild(row);
       });
@@ -4362,9 +4424,12 @@
       renderModalList(document.getElementById('td-search')?.value || '');
     });
 
-    // Watch native preset / context inputs so the bar reacts immediately
+    // Watch native preset / context inputs so the bar & Quick Preset react immediately
     document.getElementById('settings_preset_openai')?.addEventListener('change', () => {
-      setTimeout(() => renderContextBar(), 200);
+      setTimeout(() => {
+        renderContextBar();
+        if (activePopover === 'presets') renderPresetPopover();
+      }, 220);
     });
     document.getElementById('openai_max_context')?.addEventListener('change', () => {
       renderContextBar();
@@ -4389,8 +4454,17 @@
         updateSummaryBadge(false);
         closeMessageNavigator();
         resetCacheSession();
-        setTimeout(() => restoreCurrentDraft(false), 150);
+        setTimeout(() => {
+          restoreCurrentDraft(false);
+          if (activePopover === 'presets') renderPresetPopover();
+        }, 150);
       });
+      if (events.SETTINGS_UPDATED) {
+        ctx.eventSource.on(events.SETTINGS_UPDATED, () => {
+          renderContextBar();
+          if (activePopover === 'presets') renderPresetPopover();
+        });
+      }
       if (events.MESSAGE_SENT) {
         ctx.eventSource.on(events.MESSAGE_SENT, () => {
           clearCurrentDraft();
