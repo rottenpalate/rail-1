@@ -219,6 +219,10 @@
       autoHideThresholdPct: 80,
       autoHideKeepLast: 10,
       autoHideSummarize: true,
+      impersonateMode: 'preset', // 'preset' | 'custom'
+      customImpersonatePrompt: '',
+      continueMode: 'preset', // 'preset' | 'custom'
+      customContinuePrompt: '',
       loreBuilderTarget: '__auto__',
       loreBuilderTemplateMode: 'yhul', // 'yhul' | 'custom'
       loreBuilderCustomTemplate: '',
@@ -257,6 +261,10 @@
     if (typeof cfg.autoHideThresholdPct !== 'number') cfg.autoHideThresholdPct = 80;
     if (typeof cfg.autoHideKeepLast !== 'number') cfg.autoHideKeepLast = 10;
     if (typeof cfg.autoHideSummarize !== 'boolean') cfg.autoHideSummarize = true;
+    if (cfg.impersonateMode !== 'preset' && cfg.impersonateMode !== 'custom') cfg.impersonateMode = 'preset';
+    if (typeof cfg.customImpersonatePrompt !== 'string') cfg.customImpersonatePrompt = '';
+    if (cfg.continueMode !== 'preset' && cfg.continueMode !== 'custom') cfg.continueMode = 'preset';
+    if (typeof cfg.customContinuePrompt !== 'string') cfg.customContinuePrompt = '';
     if (!cfg.loreBuilderTarget) cfg.loreBuilderTarget = '__auto__';
     if (!cfg.loreBuilderTemplateMode) cfg.loreBuilderTemplateMode = 'yhul';
     if (typeof cfg.loreBuilderCustomTemplate !== 'string') cfg.loreBuilderCustomTemplate = '';
@@ -2533,9 +2541,75 @@
     });
   }
 
+  // === Impersonate & Continue Prompt Sync / Custom Override ===
+  function getPresetUtilityPrompt(type) {
+    const ctx = getCtx();
+    const isImp = type === 'impersonate';
+    const domId = isImp ? 'impersonation_prompt_textarea' : 'continue_nudge_prompt_textarea';
+    const key = isImp ? 'impersonation_prompt' : 'continue_nudge_prompt';
+    const domEl = document.getElementById(domId);
+    if (domEl && typeof domEl.value === 'string') return domEl.value;
+    if (ctx.chatCompletionSettings && typeof ctx.chatCompletionSettings[key] === 'string') {
+      return ctx.chatCompletionSettings[key];
+    }
+    return '';
+  }
+
+  function setPresetUtilityPrompt(type, value) {
+    const ctx = getCtx();
+    const isImp = type === 'impersonate';
+    const domId = isImp ? 'impersonation_prompt_textarea' : 'continue_nudge_prompt_textarea';
+    const key = isImp ? 'impersonation_prompt' : 'continue_nudge_prompt';
+    const strVal = String(value ?? '');
+
+    if (ctx.chatCompletionSettings) {
+      ctx.chatCompletionSettings[key] = strVal;
+    }
+    const domEl = document.getElementById(domId);
+    if (domEl) {
+      domEl.value = strVal;
+      domEl.dispatchEvent(new Event('input', { bubbles: true }));
+      domEl.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  }
+
+  function isContinuePrefillOn() {
+    const domEl = document.getElementById('continue_prefill');
+    if (domEl) return Boolean(domEl.checked);
+    return Boolean(getCtx().chatCompletionSettings?.continue_prefill);
+  }
+
+  async function runImpersonateAction() {
+    const cfg = getConfig();
+    if (cfg.impersonateMode === 'custom' && cfg.customImpersonatePrompt.trim()) {
+      const cleanPrompt = cfg.customImpersonatePrompt.trim().replace(/\r?\n/g, ' ');
+      await runSlash(`/impersonate ${cleanPrompt}`, '#option_impersonate');
+      return;
+    }
+    await runSlash('/impersonate', '#option_impersonate');
+  }
+
+  async function runContinueAction() {
+    const cfg = getConfig();
+    if (cfg.continueMode === 'custom' && cfg.customContinuePrompt.trim()) {
+      const original = getPresetUtilityPrompt('continue');
+      setPresetUtilityPrompt('continue', cfg.customContinuePrompt.trim());
+      try {
+        await runSlash('/continue', '#option_continue');
+      } finally {
+        setTimeout(() => {
+          setPresetUtilityPrompt('continue', original);
+        }, 450);
+      }
+      return;
+    }
+    await runSlash('/continue', '#option_continue');
+  }
+
   // === 5. Preset & Prompt Manager Popover ===
   function renderPresetPopover() {
     const pop = document.getElementById('td-popover');
+    const cfg = getConfig();
 
     const presetSel = document.getElementById('settings_preset_openai');
     const presetOpts = presetSel
@@ -2585,6 +2659,48 @@
           <div class="td-field-block">
             <span class="td-field-label">Max Response</span>
             <input type="number" step="100" min="64" class="td-num-input" id="td-pre-resp" value="${curResp}">
+          </div>
+        </div>
+
+        <div class="td-acc" id="td-util-prompts-acc" style="flex-shrink:0;">
+          <button type="button" class="td-acc-head" id="td-util-prompts-toggle">
+            <span class="td-acc-head-left">
+              <span class="td-acc-caret">▶</span>
+              <span>Impersonate & Continue Prompts</span>
+            </span>
+            <span class="td-pop-count">${cfg.impersonateMode === 'custom' || cfg.continueMode === 'custom' ? 'Custom' : 'Preset'}</span>
+          </button>
+          <div class="td-acc-body">
+            <div class="td-field-block">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                <span class="td-field-label">Impersonate Prompt</span>
+                <select class="td-select" id="td-imp-mode" style="width:auto;padding:3px 7px;font-size:11px;">
+                  <option value="preset" ${cfg.impersonateMode === 'preset' ? 'selected' : ''}>Sync with Preset</option>
+                  <option value="custom" ${cfg.impersonateMode === 'custom' ? 'selected' : ''}>Custom Override</option>
+                </select>
+              </div>
+              <textarea class="td-summary-area" id="td-imp-text" style="min-height:68px;" placeholder="Impersonate prompt...">${escapeHtml(cfg.impersonateMode === 'custom' ? cfg.customImpersonatePrompt : getPresetUtilityPrompt('impersonate'))}</textarea>
+              <div style="display:flex;justify-content:space-between;gap:6px;">
+                <button type="button" class="td-btn" id="td-imp-pull" style="padding:4px 8px;font-size:10.5px;display:${cfg.impersonateMode === 'custom' ? 'inline-flex' : 'none'};">↺ Pull Preset</button>
+                <button type="button" class="td-btn done" id="td-imp-save" style="padding:4px 10px;font-size:10.5px;margin-left:auto;">${cfg.impersonateMode === 'custom' ? 'Save Custom' : 'Save to Preset'}</button>
+              </div>
+            </div>
+
+            <div class="td-field-block" style="padding-top:6px;border-top:1px solid var(--td-border-soft);">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                <span class="td-field-label">Continue Nudge</span>
+                <select class="td-select" id="td-cont-mode" style="width:auto;padding:3px 7px;font-size:11px;">
+                  <option value="preset" ${cfg.continueMode === 'preset' ? 'selected' : ''}>Sync with Preset</option>
+                  <option value="custom" ${cfg.continueMode === 'custom' ? 'selected' : ''}>Custom Override</option>
+                </select>
+              </div>
+              <textarea class="td-summary-area" id="td-cont-text" style="min-height:68px;" placeholder="Continue nudge prompt...">${escapeHtml(cfg.continueMode === 'custom' ? cfg.customContinuePrompt : getPresetUtilityPrompt('continue'))}</textarea>
+              ${isContinuePrefillOn() ? `<div class="td-cache-note" style="font-size:10px;">Note: <b>Continue Prefill</b> is ON in your preset, so SillyTavern skips Continue Nudge until Continue Prefill is turned off.</div>` : ''}
+              <div style="display:flex;justify-content:space-between;gap:6px;">
+                <button type="button" class="td-btn" id="td-cont-pull" style="padding:4px 8px;font-size:10.5px;display:${cfg.continueMode === 'custom' ? 'inline-flex' : 'none'};">↺ Pull Preset</button>
+                <button type="button" class="td-btn done" id="td-cont-save" style="padding:4px 10px;font-size:10.5px;margin-left:auto;">${cfg.continueMode === 'custom' ? 'Save Custom' : 'Save to Preset'}</button>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -2677,6 +2793,78 @@
         listEl.appendChild(row);
       });
     };
+
+    document.getElementById('td-util-prompts-toggle')?.addEventListener('click', () => {
+      document.getElementById('td-util-prompts-acc')?.classList.toggle('open');
+    });
+
+    const impModeEl = document.getElementById('td-imp-mode');
+    const impTextEl = document.getElementById('td-imp-text');
+    const impPullEl = document.getElementById('td-imp-pull');
+    const impSaveEl = document.getElementById('td-imp-save');
+
+    impModeEl?.addEventListener('change', (e) => {
+      const curr = getConfig();
+      curr.impersonateMode = e.target.value;
+      if (curr.impersonateMode === 'custom' && !curr.customImpersonatePrompt.trim()) {
+        curr.customImpersonatePrompt = getPresetUtilityPrompt('impersonate');
+      }
+      saveConfig(curr);
+      impTextEl.value = curr.impersonateMode === 'custom' ? curr.customImpersonatePrompt : getPresetUtilityPrompt('impersonate');
+      impPullEl.style.display = curr.impersonateMode === 'custom' ? 'inline-flex' : 'none';
+      impSaveEl.textContent = curr.impersonateMode === 'custom' ? 'Save Custom' : 'Save to Preset';
+    });
+
+    impPullEl?.addEventListener('click', () => {
+      impTextEl.value = getPresetUtilityPrompt('impersonate');
+    });
+
+    impSaveEl?.addEventListener('click', () => {
+      const curr = getConfig();
+      const val = impTextEl.value;
+      if (curr.impersonateMode === 'custom') {
+        curr.customImpersonatePrompt = val;
+        saveConfig(curr);
+        notify('Custom Impersonate prompt saved.', 'Quick Preset', 'success');
+      } else {
+        setPresetUtilityPrompt('impersonate', val);
+        notify('Impersonate prompt synced to active preset.', 'Quick Preset', 'success');
+      }
+    });
+
+    const contModeEl = document.getElementById('td-cont-mode');
+    const contTextEl = document.getElementById('td-cont-text');
+    const contPullEl = document.getElementById('td-cont-pull');
+    const contSaveEl = document.getElementById('td-cont-save');
+
+    contModeEl?.addEventListener('change', (e) => {
+      const curr = getConfig();
+      curr.continueMode = e.target.value;
+      if (curr.continueMode === 'custom' && !curr.customContinuePrompt.trim()) {
+        curr.customContinuePrompt = getPresetUtilityPrompt('continue');
+      }
+      saveConfig(curr);
+      contTextEl.value = curr.continueMode === 'custom' ? curr.customContinuePrompt : getPresetUtilityPrompt('continue');
+      contPullEl.style.display = curr.continueMode === 'custom' ? 'inline-flex' : 'none';
+      contSaveEl.textContent = curr.continueMode === 'custom' ? 'Save Custom' : 'Save to Preset';
+    });
+
+    contPullEl?.addEventListener('click', () => {
+      contTextEl.value = getPresetUtilityPrompt('continue');
+    });
+
+    contSaveEl?.addEventListener('click', () => {
+      const curr = getConfig();
+      const val = contTextEl.value;
+      if (curr.continueMode === 'custom') {
+        curr.customContinuePrompt = val;
+        saveConfig(curr);
+        notify('Custom Continue Nudge saved.', 'Quick Preset', 'success');
+      } else {
+        setPresetUtilityPrompt('continue', val);
+        notify('Continue Nudge synced to active preset.', 'Quick Preset', 'success');
+      }
+    });
 
     document.getElementById('td-pm-search').addEventListener('input', e => drawPrompts(e.target.value));
     drawPrompts('');
@@ -3676,18 +3864,18 @@
     {
       id: 'continue',
       name: 'Continue',
-      desc: 'Continue the last assistant reply',
+      desc: 'Continue the last assistant reply (Preset or Custom prompt)',
       icon: 'fa-solid fa-arrow-turn-down',
       enabledByDefault: true,
-      action: () => runSlash('/continue', '#option_continue'),
+      action: () => runContinueAction(),
     },
     {
       id: 'impersonate',
       name: 'Impersonate',
-      desc: 'Generate a user draft for your persona',
+      desc: 'Generate a user draft for your persona (Preset or Custom prompt)',
       icon: 'fa-regular fa-comment-dots',
       enabledByDefault: false,
-      action: () => runSlash('/impersonate', '#option_impersonate'),
+      action: () => runImpersonateAction(),
     },
     {
       id: 'character',
