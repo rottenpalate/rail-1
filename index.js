@@ -6,11 +6,15 @@
   const YHUL_LOREBOOK_TEMPLATE = {"entries": {"0": {"uid": 0, "key": [], "keysecondary": [], "comment": "\u2605 NOW \u2014 always on (blue)", "content": "\u2501\u2501 RIGHT NOW \u2501\u2501\nCondition: <injuries, curses, exhaustion \u2014 anything still affecting {{user}}>\nNot saying (background): <at most one or two things {{user}} is keeping quiet, and from whom>\nDon't forget: <the one thing the bot keeps getting wrong>\n\n\u2501\u2501 THIS CHAPTER \u2501\u2501\n1. <Full Name> did <what>; <what happened as a result>.\n2. <Full Name> did <what>; <what happened as a result>.\n3. \n\n\u2501\u2501 STILL OPEN (background threads: they can wait, drift, or go dormant; never force them into a scene) \u2501\u2501\n- <a promise, threat, or question nobody has answered yet>\n- <another one \u2014 keep this list to two or three>\n\nEverything above is background context. Characters don't need to act on, mention, or resolve any of it in a given reply.", "constant": true, "vectorized": false, "selective": true, "selectiveLogic": 0, "addMemo": true, "order": 100, "position": 4, "disable": false, "excludeRecursion": true, "preventRecursion": true, "delayUntilRecursion": false, "probability": 100, "useProbability": true, "depth": 2, "group": "", "groupOverride": false, "groupWeight": 100, "scanDepth": null, "caseSensitive": null, "matchWholeWords": null, "useGroupScoring": null, "automationId": "", "role": 0, "sticky": 0, "cooldown": 0, "delay": 0, "displayIndex": 0, "ignoreBudget": false, "matchPersonaDescription": false, "matchCharacterDescription": false, "matchCharacterPersonality": false, "matchCharacterDepthPrompt": false, "matchScenario": false, "matchCreatorNotes": false, "outletName": "", "triggers": [], "characterFilter": {"isExclude": false, "names": [], "tags": []}}, "1": {"uid": 1, "key": ["<chapter name>", "<a place only this chapter used>", "<a thing only this chapter used>"], "keysecondary": [], "comment": "Chapter 1 \u2014 <name it>", "content": "WHAT HAPPENED\n1. <Full Name> did <what>; <result>.\n2. <Full Name> did <what>; <result>.\n3. <Full Name> did <what>; <result>.\n\nWHAT IT CHANGED\n- <something about the world or the cast that is now permanently different>\n- <something from this chapter that could still come back later>", "constant": false, "vectorized": false, "selective": true, "selectiveLogic": 0, "addMemo": true, "order": 50, "position": 4, "disable": false, "excludeRecursion": false, "preventRecursion": false, "delayUntilRecursion": false, "probability": 100, "useProbability": true, "depth": 4, "group": "", "groupOverride": false, "groupWeight": 100, "scanDepth": 3, "caseSensitive": null, "matchWholeWords": null, "useGroupScoring": null, "automationId": "", "role": 0, "sticky": 5, "cooldown": 0, "delay": 0, "displayIndex": 1, "ignoreBudget": false, "matchPersonaDescription": false, "matchCharacterDescription": false, "matchCharacterPersonality": false, "matchCharacterDepthPrompt": false, "matchScenario": false, "matchCreatorNotes": false, "outletName": "", "triggers": [], "characterFilter": {"isExclude": false, "names": [], "tags": []}}, "2": {"uid": 2, "key": ["<chapter name>"], "keysecondary": [], "comment": "Chapter \u2014 COPY ME (turn on when used)", "content": "WHAT HAPPENED\n1. \n2. \n3. \n\nWHAT IT CHANGED\n- \n- ", "constant": false, "vectorized": false, "selective": true, "selectiveLogic": 0, "addMemo": true, "order": 50, "position": 4, "disable": true, "excludeRecursion": false, "preventRecursion": false, "delayUntilRecursion": false, "probability": 100, "useProbability": true, "depth": 4, "group": "", "groupOverride": false, "groupWeight": 100, "scanDepth": 3, "caseSensitive": null, "matchWholeWords": null, "useGroupScoring": null, "automationId": "", "role": 0, "sticky": 5, "cooldown": 0, "delay": 0, "displayIndex": 2, "ignoreBudget": false, "matchPersonaDescription": false, "matchCharacterDescription": false, "matchCharacterPersonality": false, "matchCharacterDepthPrompt": false, "matchScenario": false, "matchCreatorNotes": false, "outletName": "", "triggers": [], "characterFilter": {"isExclude": false, "names": [], "tags": []}}, "3": {"uid": 3, "key": ["<Full Name>", "<first name>", "<last name>", "<nickname>"], "keysecondary": [], "comment": "Person \u2014 <Name>", "content": "Feels about {{user}}: <one line \u2014 warm, wary, obsessed, furious, whatever it is now>\nBetween them: <the current state of the relationship, and the last big moment in it>\nHasn't said (background): <one thing this person feels or wants but hasn't admitted out loud \u2014 it can stay unsaid>\nNow knows: <what they learned during this story that they didn't know before>\nStill doesn't know: <what is being kept from them>\nOwes / is owed: <promises, debts, threats>\nRight now: <injured, missing, elsewhere \u2014 only if it matters>\n\nDon't retcon what has happened between them. Feelings can still warm, cool, or stall naturally from here.", "constant": false, "vectorized": false, "selective": true, "selectiveLogic": 0, "addMemo": true, "order": 50, "position": 4, "disable": false, "excludeRecursion": false, "preventRecursion": false, "delayUntilRecursion": false, "probability": 100, "useProbability": true, "depth": 4, "group": "", "groupOverride": false, "groupWeight": 100, "scanDepth": 3, "caseSensitive": null, "matchWholeWords": null, "useGroupScoring": null, "automationId": "", "role": 0, "sticky": 5, "cooldown": 0, "delay": 0, "displayIndex": 3, "ignoreBudget": false, "matchPersonaDescription": false, "matchCharacterDescription": false, "matchCharacterPersonality": false, "matchCharacterDepthPrompt": false, "matchScenario": false, "matchCreatorNotes": false, "outletName": "", "triggers": [], "characterFilter": {"isExclude": false, "names": [], "tags": []}}, "4": {"uid": 4, "key": ["<Full Name>"], "keysecondary": [], "comment": "Person \u2014 COPY ME (turn on when used)", "content": "Feels about {{user}}: \nBetween them: \nHasn't said (background): \nNow knows: \nStill doesn't know: \nOwes / is owed: \nRight now: \n\nDon't retcon what has happened between them. Feelings can still warm, cool, or stall naturally from here.", "constant": false, "vectorized": false, "selective": true, "selectiveLogic": 0, "addMemo": true, "order": 50, "position": 4, "disable": true, "excludeRecursion": false, "preventRecursion": false, "delayUntilRecursion": false, "probability": 100, "useProbability": true, "depth": 4, "group": "", "groupOverride": false, "groupWeight": 100, "scanDepth": 3, "caseSensitive": null, "matchWholeWords": null, "useGroupScoring": null, "automationId": "", "role": 0, "sticky": 5, "cooldown": 0, "delay": 0, "displayIndex": 4, "ignoreBudget": false, "matchPersonaDescription": false, "matchCharacterDescription": false, "matchCharacterPersonality": false, "matchCharacterDepthPrompt": false, "matchScenario": false, "matchCreatorNotes": false, "outletName": "", "triggers": [], "characterFilter": {"isExclude": false, "names": [], "tags": []}}, "5": {"uid": 5, "key": ["<Place Name>", "<something inside it people mention>", "<what characters call it casually>"], "keysecondary": [], "comment": "Place \u2014 <Name>", "content": "Looks and feels like: <2-3 details the bot should keep reusing so it stops re-describing the place differently>\nUsually here: <who you normally run into>\nRules: <what you can't do here, or what's dangerous about it>\nChanged: <damage, new occupants, anything the story altered>", "constant": false, "vectorized": false, "selective": true, "selectiveLogic": 0, "addMemo": true, "order": 50, "position": 4, "disable": false, "excludeRecursion": false, "preventRecursion": false, "delayUntilRecursion": false, "probability": 100, "useProbability": true, "depth": 4, "group": "", "groupOverride": false, "groupWeight": 100, "scanDepth": 3, "caseSensitive": null, "matchWholeWords": null, "useGroupScoring": null, "automationId": "", "role": 0, "sticky": 5, "cooldown": 0, "delay": 0, "displayIndex": 5, "ignoreBudget": false, "matchPersonaDescription": false, "matchCharacterDescription": false, "matchCharacterPersonality": false, "matchCharacterDepthPrompt": false, "matchScenario": false, "matchCreatorNotes": false, "outletName": "", "triggers": [], "characterFilter": {"isExclude": false, "names": [], "tags": []}}, "6": {"uid": 6, "key": ["<Place Name>"], "keysecondary": [], "comment": "Place \u2014 COPY ME (turn on when used)", "content": "Looks and feels like: \nUsually here: \nRules: \nChanged: ", "constant": false, "vectorized": false, "selective": true, "selectiveLogic": 0, "addMemo": true, "order": 50, "position": 4, "disable": true, "excludeRecursion": false, "preventRecursion": false, "delayUntilRecursion": false, "probability": 100, "useProbability": true, "depth": 4, "group": "", "groupOverride": false, "groupWeight": 100, "scanDepth": 3, "caseSensitive": null, "matchWholeWords": null, "useGroupScoring": null, "automationId": "", "role": 0, "sticky": 5, "cooldown": 0, "delay": 0, "displayIndex": 6, "ignoreBudget": false, "matchPersonaDescription": false, "matchCharacterDescription": false, "matchCharacterPersonality": false, "matchCharacterDepthPrompt": false, "matchScenario": false, "matchCreatorNotes": false, "outletName": "", "triggers": [], "characterFilter": {"isExclude": false, "names": [], "tags": []}}, "7": {"uid": 7, "key": [], "keysecondary": [], "comment": "\u2606 READ ME FIRST \u2014 delete when done", "content": "HOW TO USE THIS BOOK (Template by @yhul on Discord)\n\nBLUE (always on) \u2014 just the NOW entry. Keep it short. Overwrite it, never add to the bottom.\nGREEN (keyword) \u2014 everything else. Free until a keyword shows up in chat.\n\nDelete this entry once you've got the hang of it.", "constant": false, "vectorized": false, "selective": true, "selectiveLogic": 0, "addMemo": true, "order": 1, "position": 0, "disable": true, "excludeRecursion": true, "preventRecursion": true, "delayUntilRecursion": false, "probability": 100, "useProbability": true, "depth": 4, "group": "", "groupOverride": false, "groupWeight": 100, "scanDepth": null, "caseSensitive": null, "matchWholeWords": null, "useGroupScoring": null, "automationId": "", "role": 0, "sticky": 0, "cooldown": 0, "delay": 0, "displayIndex": 7, "ignoreBudget": false, "matchPersonaDescription": false, "matchCharacterDescription": false, "matchCharacterPersonality": false, "matchCharacterDepthPrompt": false, "matchScenario": false, "matchCreatorNotes": false, "outletName": "", "triggers": [], "characterFilter": {"isExclude": false, "names": [], "tags": []}}}};
   const DEFAULT_LORE_BUILDER_PROMPT = "You are filling in a SillyTavern chat-memory lorebook from a roleplay summary. Output ONE valid JSON file, nothing else (optionally followed by a brief changelog note after the JSON block).\n\nINPUTS I'M GIVING YOU\n1. BLANK TEMPLATE: the \"SIMPLE Chat Lorebook - Blank v2\" JSON (use its entries as your field templates).\n2. SUMMARY: EVENTS + STATE output from the Summarize tool.\n3. EXISTING BOOK (optional): if attached, UPDATE it instead of starting fresh.\n4. NAMES: Bot character = {{BOT_NAME}}. My persona = {{PERSONA_NAME}}. Other lorebooks running alongside this one: {{OTHER_BOOKS}}.\n\nOUTPUT FORMAT\n- Exactly the template's shape: {\"entries\": {\"0\": {...}, \"1\": {...}}}. No \"name\" or \"description\" wrapper; SillyTavern names the book from the filename.\n- Every entry has the exact same field set as the template entries. Don't add or remove fields.\n- \"uid\" and \"displayIndex\" both run 0,1,2\u2026 in display order, and the \"entries\" object keys match the uid.\n- Keep the template's settings. NOW: constant true, depth 2, order 100, sticky 0. Chapter/Person/Place: constant false, position 4, depth 4, order 50, sticky 5, scanDepth 3.\n- Set \"matchWholeWords\": true on every keyed entry.\n- Keep the template's three COPY ME entries and the READ ME entry at the end, all with \"disable\": true.\n\nENTRY ORDER\nNOW \u2192 Chapters (oldest first) \u2192 Persons (bot first, then by importance) \u2192 story-state entries \u2192 Places \u2192 disabled old versions \u2192 COPY ME \u00d73 \u2192 READ ME.\n\nWRITING RULES (all entries)\n- Use full proper names in every line, never pronouns alone. Keep it third person, past tense for events and present tense for state.\n- One job per entry: Chapters hold WHAT HAPPENED, Person entries hold what is TRUE NOW. Never store the same fact in both. When in doubt, the fact goes in the Person entry.\n- No prose flourishes, speculation, or invented details. Leave a field out rather than fill it with filler.\n- Never invent dates or times.\n\nNOW ENTRY (always on: keep it to ~350 tokens max)\n- Condition: 1\u20132 lines covering injuries, clothing or appearance that matter, active effects, and who's holding what.\n- Not saying (background): 1\u20132 lines MAX. Pick the secrets that matter most to the plot.\n- STILL OPEN: 2\u20133 threads MAX. Prefer scheduled or concrete things (an appointment, a planned outing) over unexplained mysteries, because mysteries make the bot force drama. Move lesser threads into the relevant Person entry instead.\n- Keep the template's STILL OPEN header and the closing \"Everything above is background context\u2026\" line verbatim.\n- Don't use the template's THIS CHAPTER section in NOW; events go in Chapter entries.\n- When updating, OVERWRITE NOW completely. Don't append.\n\nCHAPTER ENTRIES (~150\u2013250 tokens each)\n- 4\u20138 numbered beats under WHAT HAPPENED, plus 1\u20132 lines under WHAT IT CHANGED.\n- If a summary covers distinct phases (different locations or a big time jump), split it into two chapters.\n- If the summary repeats events already covered by an earlier chapter, skip them.\n- If the RP time-skipped past an event (e.g. a meeting), say in one line that it happened off-screen and needs no revisiting.\n\nPERSON ENTRIES\n- Use the template fields: Feels about {{PERSONA_NAME}} / Between them / Hasn't said (background) / Now knows / Still doesn't know / Owes / is owed / Right now. Add \"Who:\" first for minor characters, and \"Own history:\" for the bot's own backstory if revealed.\n- End every major character's entry with the template's line: \"Don't retcon what has happened between them. Feelings can still warm, cool, or stall naturally from here.\" Tiny one-line NPCs (a barista, an assistant) can skip it.\n- Minor characters get 1\u20133 lines total.\n- If two characters share a name (e.g. two Marcuses), label each entry \"(not the other X)\".\n- If a character already has a profile in another running lorebook, title the entry \"Story state \u2014 [Name] (other book has their profile)\" and open with \"In this story only (who they are comes from their profile entry):\". Then list ONLY this chat's events, with no appearance or personality.\n\nPLACE ENTRIES\n- Looks and feels like: 2\u20133 reusable details. Usually here / Rules (only if real) / Changed.\n\nKEYWORDS (the most important part)\n- Never use the bot's name or my persona's name as a key, or any word that appears in nearly every message. Otherwise the entry never turns off.\n- Person: first name, surname, nickname, and maybe one unique thing tied only to them.\n- Place: its proper name, plus one or two distinctive objects inside it.\n- Chapter: 5\u201310 one-off details that ONLY that chapter used (a specific bar name, a brand, a nickname, a city visited once). No main-cast names, home locations, or things discussed every scene.\n- Banned: words under 4 letters, and plain words that fire constantly (office, door, car, phone, heat, bed, house).\n- Add plural forms where natural (churro + churros), since whole-word matching won't match plurals.\n- Avoid giving two entries the same key unless they really should fire together.\n- If the bot's surname appears inside other keys or phrases (e.g. a company name), expect that entry to fire often. That's acceptable only for the bot's own entry.\n\nUPDATING AN EXISTING BOOK\n- Overwrite NOW.\n- Add a new Chapter for the new events.\n- Rewrite affected Person/Place entries to merge old and new: keep what's still true, drop what's resolved, and don't duplicate.\n- Add entries for newly important characters or places.\n- If old chapters have grown past ~300 tokens, write compact replacements and set the old ones to \"disable\": true, renamed \"(OFF, full version) \u2026\". Don't delete them.\n- Keep the bot's Person entry as the most complete source of current relationship state. Condense it rather than letting it grow past ~600 tokens.\n\nAFTER THE JSON\nUnder the JSON block, give a short plain-text list: entries added or changed, any keys you deliberately avoided and why, and anything in the summary you weren't sure how to place.";
 
+  const DRAFT_STORAGE_KEY = 'td_chat_drafts_v1';
+  const MAX_SAVED_DRAFTS = 80;
+
   const AUTOCLOSE_PAIRS = {
     '"': '"',
     '*': '*',
     '(': ')',
     '[': ']',
+    '{': '}',
     '`': '`',
   };
   const AUTOCLOSE_CLOSERS = new Set(Object.values(AUTOCLOSE_PAIRS));
@@ -19,6 +23,8 @@
   let wiModuleCache = null;
   let toastTimer = null;
   let autocloseBound = false;
+  let autoDraftBound = false;
+  let draftSaveTimer = null;
   let autoHideRunning = false;
   let navPage = 1;
   let navQuery = '';
@@ -206,6 +212,7 @@
       summaryConnectionProfile: '',
       summaryInstruction: DEFAULT_SUM_INSTRUCTION,
       autocloseEnabled: true,
+      autoDraftEnabled: true,
       contextBarEnabled: true,
       autoSummarizeEnabled: false,
       autoHideEnabled: false,
@@ -243,6 +250,7 @@
     if (typeof cfg.summaryConnectionProfile !== 'string') cfg.summaryConnectionProfile = '';
     if (!cfg.summaryInstruction) cfg.summaryInstruction = DEFAULT_SUM_INSTRUCTION;
     if (typeof cfg.autocloseEnabled !== 'boolean') cfg.autocloseEnabled = true;
+    if (typeof cfg.autoDraftEnabled !== 'boolean') cfg.autoDraftEnabled = true;
     if (typeof cfg.contextBarEnabled !== 'boolean') cfg.contextBarEnabled = true;
     if (typeof cfg.autoSummarizeEnabled !== 'boolean') cfg.autoSummarizeEnabled = false;
     if (typeof cfg.autoHideEnabled !== 'boolean') cfg.autoHideEnabled = false;
@@ -1493,9 +1501,21 @@
     }
   }
 
-  // === Auto-Close Markdown (Mobile-Safe) ===
+  // === Auto-Close Markdown (Mobile-Safe: "", *, **, ***, (), [], {}, {{}}, ``) ===
   function syncTextarea(el) {
     el.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  function countRunLeft(str, pos, ch) {
+    let n = 0;
+    for (let i = pos - 1; i >= 0 && str[i] === ch; i--) n++;
+    return n;
+  }
+
+  function countRunRight(str, pos, ch) {
+    let n = 0;
+    for (let i = pos; i < str.length && str[i] === ch; i++) n++;
+    return n;
   }
 
   function bindAutoclose() {
@@ -1512,6 +1532,7 @@
       const end = el.selectionEnd;
       const val = el.value;
 
+      // Backspace inside empty pair (handles *|*, **|**, ***|***, {|}, {{|}}, "|", etc.)
       if (e.inputType === 'deleteContentBackward' && start === end && start > 0) {
         const prev = val[start - 1];
         const next = val[start];
@@ -1530,6 +1551,7 @@
       const prev = val[start - 1] || '';
       const next = val[end] || '';
 
+      // Wrap selected text (supports chaining *, **, *** and {, {{ on selection)
       if (start !== end && AUTOCLOSE_PAIRS[ch]) {
         e.preventDefault();
         const selected = val.slice(start, end);
@@ -1540,20 +1562,43 @@
         return;
       }
 
+      // Expand * -> ** -> *** (capped at 3)
       if (ch === '*' && prev === '*' && next === '*') {
-        e.preventDefault();
-        el.value = val.slice(0, start) + '**' + val.slice(end);
-        el.setSelectionRange(start + 1, start + 1);
-        syncTextarea(el);
-        return;
+        const leftStars = countRunLeft(val, start, '*');
+        const rightStars = countRunRight(val, end, '*');
+        if (leftStars < 3 && rightStars >= leftStars) {
+          e.preventDefault();
+          el.value = val.slice(0, start) + '**' + val.slice(end);
+          el.setSelectionRange(start + 1, start + 1);
+          syncTextarea(el);
+          return;
+        }
       }
 
-      if (AUTOCLOSE_CLOSERS.has(ch) && next === ch && (!AUTOCLOSE_PAIRS[ch] || prev !== ch)) {
-        e.preventDefault();
-        el.setSelectionRange(start + 1, start + 1);
-        return;
+      // Expand { -> {{ (capped at 2, for {{user}}, {{char}}, {{macro}})
+      if (ch === '{' && prev === '{' && next === '}') {
+        const leftBraces = countRunLeft(val, start, '{');
+        const rightBraces = countRunRight(val, end, '}');
+        if (leftBraces < 2 && rightBraces >= leftBraces) {
+          e.preventDefault();
+          el.value = val.slice(0, start) + '{}' + val.slice(end);
+          el.setSelectionRange(start + 1, start + 1);
+          syncTextarea(el);
+          return;
+        }
       }
 
+      // Skip over existing closing delimiter when typing it
+      if (AUTOCLOSE_CLOSERS.has(ch) && next === ch) {
+        const isSymmetric = AUTOCLOSE_PAIRS[ch] === ch;
+        if (!isSymmetric || ch === '*' || prev !== ch) {
+          e.preventDefault();
+          el.setSelectionRange(start + 1, start + 1);
+          return;
+        }
+      }
+
+      // Auto-insert matching closer
       if (AUTOCLOSE_PAIRS[ch]) {
         e.preventDefault();
         const close = AUTOCLOSE_PAIRS[ch];
@@ -1564,10 +1609,118 @@
     });
   }
 
+  // === Per-Chat Auto-Draft Saver (Survives Accidental Mobile Refreshes) ===
+  function loadDraftsMap() {
+    try {
+      const raw = localStorage.getItem(DRAFT_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function saveDraftsMap(map) {
+    try {
+      const entries = Object.entries(map);
+      if (entries.length > MAX_SAVED_DRAFTS) {
+        entries.sort((a, b) => (b[1]?.updatedAt || 0) - (a[1]?.updatedAt || 0));
+        map = Object.fromEntries(entries.slice(0, MAX_SAVED_DRAFTS));
+      }
+      localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(map));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+
+  function getCurrentDraftKey() {
+    const ctx = getCtx();
+    const chatId = typeof ctx.getCurrentChatId === 'function' ? ctx.getCurrentChatId() : ctx.chatId;
+    if (chatId) return `chat:${chatId}`;
+    if (ctx.groupId) return `group:${ctx.groupId}`;
+    if (ctx.characterId !== undefined && ctx.characterId !== null) return `char:${ctx.characterId}`;
+    return 'global';
+  }
+
+  function flushCurrentDraft() {
+    if (!getConfig().autoDraftEnabled) return;
+    const el = document.getElementById('send_textarea');
+    if (!el) return;
+    const key = getCurrentDraftKey();
+    const map = loadDraftsMap();
+    const val = el.value || '';
+
+    if (val.trim()) {
+      map[key] = { text: val, updatedAt: Date.now() };
+    } else {
+      delete map[key];
+    }
+    saveDraftsMap(map);
+  }
+
+  function scheduleDraftSave() {
+    if (!getConfig().autoDraftEnabled) return;
+    clearTimeout(draftSaveTimer);
+    draftSaveTimer = setTimeout(flushCurrentDraft, 250);
+  }
+
+  function clearCurrentDraft() {
+    clearTimeout(draftSaveTimer);
+    const key = getCurrentDraftKey();
+    const map = loadDraftsMap();
+    if (key in map) {
+      delete map[key];
+      saveDraftsMap(map);
+    }
+  }
+
+  function restoreCurrentDraft(showToast = false) {
+    if (!getConfig().autoDraftEnabled) return;
+    const el = document.getElementById('send_textarea');
+    if (!el || el.value.trim()) return;
+
+    const key = getCurrentDraftKey();
+    const map = loadDraftsMap();
+    const saved = map[key];
+    if (saved && typeof saved.text === 'string' && saved.text.trim()) {
+      el.value = saved.text;
+      syncTextarea(el);
+      if (showToast) {
+        notify('Restored your unsaved draft.', 'Auto-Draft', 'info');
+      }
+    }
+  }
+
+  function bindAutoDraft() {
+    if (autoDraftBound) return;
+    autoDraftBound = true;
+
+    document.addEventListener('input', (e) => {
+      if (e.target && e.target.id === 'send_textarea') {
+        scheduleDraftSave();
+      }
+    });
+
+    document.addEventListener('change', (e) => {
+      if (e.target && e.target.id === 'send_textarea') {
+        flushCurrentDraft();
+      }
+    });
+
+    window.addEventListener('pagehide', flushCurrentDraft);
+    window.addEventListener('beforeunload', flushCurrentDraft);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') flushCurrentDraft();
+    });
+  }
+
   function syncSettingsToggles() {
     const cfg = getConfig();
     document.querySelectorAll('.td-autoclose-cb').forEach(cb => {
       cb.checked = Boolean(cfg.autocloseEnabled);
+    });
+    document.querySelectorAll('.td-autodraft-cb').forEach(cb => {
+      cb.checked = Boolean(cfg.autoDraftEnabled);
     });
     document.querySelectorAll('.td-ctxbar-cb').forEach(cb => {
       cb.checked = Boolean(cfg.contextBarEnabled);
@@ -3424,10 +3577,21 @@
         <div class="td-toggle-row" style="flex-shrink:0;">
           <div class="td-pop-text">
             <div class="td-pop-title" style="font-size:12px;">Auto-Close Markdown</div>
-            <div class="td-pop-sub" style="font-size:10.5px;">Auto-pair "", **, (), [], \`\`</div>
+            <div class="td-pop-sub" style="font-size:10.5px;">"", *, **, ***, (), [], {{}}, \`\`</div>
           </div>
           <label class="td-switch">
             <input type="checkbox" class="td-autoclose-cb" ${cfg.autocloseEnabled ? 'checked' : ''}>
+            <span class="td-slider"></span>
+          </label>
+        </div>
+
+        <div class="td-toggle-row" style="flex-shrink:0;">
+          <div class="td-pop-text">
+            <div class="td-pop-title" style="font-size:12px;">Auto-Draft Saver</div>
+            <div class="td-pop-sub" style="font-size:10.5px;">Save unfinished replies per chat</div>
+          </div>
+          <label class="td-switch">
+            <input type="checkbox" class="td-autodraft-cb" ${cfg.autoDraftEnabled ? 'checked' : ''}>
             <span class="td-slider"></span>
           </label>
         </div>
@@ -3472,6 +3636,13 @@
     pop.querySelector('.td-autoclose-cb').addEventListener('change', (e) => {
       const curr = getConfig();
       curr.autocloseEnabled = e.target.checked;
+      saveConfig(curr);
+      syncSettingsToggles();
+    });
+
+    pop.querySelector('.td-autodraft-cb').addEventListener('change', (e) => {
+      const curr = getConfig();
+      curr.autoDraftEnabled = e.target.checked;
       saveConfig(curr);
       syncSettingsToggles();
     });
@@ -3719,7 +3890,11 @@
         </label>
         <label class="checkbox_label" style="display:flex;align-items:center;gap:8px;cursor:pointer;">
           <input type="checkbox" class="td-autoclose-cb" ${cfg.autocloseEnabled ? 'checked' : ''}>
-          <span>Auto-Close Markdown ("", **, (), [], \`\`)</span>
+          <span>Auto-Close Markdown ("", *, **, ***, (), [], {{}}, \`\`)</span>
+        </label>
+        <label class="checkbox_label" style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+          <input type="checkbox" class="td-autodraft-cb" ${cfg.autoDraftEnabled ? 'checked' : ''}>
+          <span>Auto-Draft Saver (saves unfinished text per chat)</span>
         </label>
         <button type="button" class="menu_button" id="td-ext-open-modal" style="width:100%;justify-content:center;">
           <i class="fa-solid fa-sliders"></i>&nbsp; Customize TypeDeck Icons
@@ -3739,6 +3914,13 @@
     panel.querySelector('.td-autoclose-cb')?.addEventListener('change', (e) => {
       const curr = getConfig();
       curr.autocloseEnabled = e.target.checked;
+      saveConfig(curr);
+      syncSettingsToggles();
+    });
+
+    panel.querySelector('.td-autodraft-cb')?.addEventListener('change', (e) => {
+      const curr = getConfig();
+      curr.autoDraftEnabled = e.target.checked;
       saveConfig(curr);
       syncSettingsToggles();
     });
@@ -3914,8 +4096,10 @@
     renderDock();
     mountExtensionSettings();
     bindAutoclose();
+    bindAutoDraft();
     syncSummaryInjection();
     refreshChatTokenEstimate();
+    setTimeout(() => restoreCurrentDraft(true), 250);
 
     const ctx = getCtx();
     const events = ctx.eventTypes || ctx.event_types;
@@ -3925,7 +4109,13 @@
         updateSummaryBadge(false);
         closeMessageNavigator();
         resetCacheSession();
+        setTimeout(() => restoreCurrentDraft(false), 150);
       });
+      if (events.MESSAGE_SENT) {
+        ctx.eventSource.on(events.MESSAGE_SENT, () => {
+          clearCurrentDraft();
+        });
+      }
       ctx.eventSource.on(events.MESSAGE_RECEIVED, () => {
         const willAutoSum = shouldTriggerAutoSummary();
         updateSummaryBadge(true);
