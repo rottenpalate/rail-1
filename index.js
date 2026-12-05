@@ -221,8 +221,10 @@
       autoHideSummarize: true,
       impersonateMode: 'preset', // 'preset' | 'custom'
       customImpersonatePrompt: '',
+      impersonateTemplates: [],
       continueMode: 'preset', // 'preset' | 'custom'
       customContinuePrompt: '',
+      continueTemplates: [],
       loreBuilderTarget: '__auto__',
       loreBuilderTemplateMode: 'yhul', // 'yhul' | 'custom'
       loreBuilderCustomTemplate: '',
@@ -263,8 +265,10 @@
     if (typeof cfg.autoHideSummarize !== 'boolean') cfg.autoHideSummarize = true;
     if (cfg.impersonateMode !== 'preset' && cfg.impersonateMode !== 'custom') cfg.impersonateMode = 'preset';
     if (typeof cfg.customImpersonatePrompt !== 'string') cfg.customImpersonatePrompt = '';
+    if (!Array.isArray(cfg.impersonateTemplates)) cfg.impersonateTemplates = [];
     if (cfg.continueMode !== 'preset' && cfg.continueMode !== 'custom') cfg.continueMode = 'preset';
     if (typeof cfg.customContinuePrompt !== 'string') cfg.customContinuePrompt = '';
+    if (!Array.isArray(cfg.continueTemplates)) cfg.continueTemplates = [];
     if (!cfg.loreBuilderTarget) cfg.loreBuilderTarget = '__auto__';
     if (!cfg.loreBuilderTemplateMode) cfg.loreBuilderTemplateMode = 'yhul';
     if (typeof cfg.loreBuilderCustomTemplate !== 'string') cfg.loreBuilderCustomTemplate = '';
@@ -2174,7 +2178,8 @@
     const ctx = getCtx();
     const cm = ctx.extensionSettings?.connectionManager;
     const profiles = Array.isArray(cm?.profiles) ? cm.profiles : [];
-    const selectedId = cm?.selectedProfile || document.getElementById('connection_profiles')?.value || '';
+    const sel = document.getElementById('connection_profiles') || document.getElementById('connection_manager_profiles');
+    const selectedId = cm?.selectedProfile || sel?.value || '';
 
     if (profiles.length) {
       return profiles.map(pr => ({
@@ -2185,10 +2190,9 @@
       }));
     }
 
-    const sel = document.getElementById('connection_profiles');
     if (sel) {
       return Array.from(sel.options)
-        .filter(o => o.value)
+        .filter(o => o.value && !/^<.*>$/.test(o.textContent.trim()))
         .map(o => ({
           id: o.value,
           name: o.textContent.trim(),
@@ -2233,7 +2237,8 @@
       if (!all.length) {
         body.innerHTML = `
           <div class="td-pop-empty">
-            No Connection Manager profiles found.<br><br>
+            No Connection Manager profiles found.<br>
+            <span style="font-size:11px;opacity:0.8;">Open <b>API Connections</b> → create a <b>Connection Profile</b> (make sure the built-in <b>Connection Manager</b> extension is enabled).</span><br><br>
             <button type="button" class="td-btn" id="td-open-api-drawer">Open API Connections Panel</button>
           </div>
         `;
@@ -2679,6 +2684,14 @@
                   <option value="custom" ${cfg.impersonateMode === 'custom' ? 'selected' : ''}>Custom Override</option>
                 </select>
               </div>
+              <div style="display:flex;gap:5px;align-items:center;">
+                <select class="td-select" id="td-imp-tpl-select" style="flex:1;padding:4px 7px;font-size:11px;">
+                  <option value="">— Saved Templates (${cfg.impersonateTemplates.length}) —</option>
+                  ${cfg.impersonateTemplates.map(t => `<option value="${escapeHtml(t.id)}">${escapeHtml(t.name)}</option>`).join('')}
+                </select>
+                <button type="button" class="td-btn" id="td-imp-tpl-save" style="padding:4px 7px;font-size:10.5px;flex-shrink:0;" title="Save current text as reusable template">+ Save</button>
+                <button type="button" class="td-btn" id="td-imp-tpl-del" style="padding:4px 7px;font-size:10.5px;flex-shrink:0;" title="Delete selected template">✕</button>
+              </div>
               <textarea class="td-summary-area" id="td-imp-text" style="min-height:68px;" placeholder="Impersonate prompt...">${escapeHtml(cfg.impersonateMode === 'custom' ? cfg.customImpersonatePrompt : getPresetUtilityPrompt('impersonate'))}</textarea>
               <div style="display:flex;justify-content:space-between;gap:6px;">
                 <button type="button" class="td-btn" id="td-imp-pull" style="padding:4px 8px;font-size:10.5px;display:${cfg.impersonateMode === 'custom' ? 'inline-flex' : 'none'};">↺ Pull Preset</button>
@@ -2693,6 +2706,14 @@
                   <option value="preset" ${cfg.continueMode === 'preset' ? 'selected' : ''}>Sync with Preset</option>
                   <option value="custom" ${cfg.continueMode === 'custom' ? 'selected' : ''}>Custom Override</option>
                 </select>
+              </div>
+              <div style="display:flex;gap:5px;align-items:center;">
+                <select class="td-select" id="td-cont-tpl-select" style="flex:1;padding:4px 7px;font-size:11px;">
+                  <option value="">— Saved Templates (${cfg.continueTemplates.length}) —</option>
+                  ${cfg.continueTemplates.map(t => `<option value="${escapeHtml(t.id)}">${escapeHtml(t.name)}</option>`).join('')}
+                </select>
+                <button type="button" class="td-btn" id="td-cont-tpl-save" style="padding:4px 7px;font-size:10.5px;flex-shrink:0;" title="Save current text as reusable template">+ Save</button>
+                <button type="button" class="td-btn" id="td-cont-tpl-del" style="padding:4px 7px;font-size:10.5px;flex-shrink:0;" title="Delete selected template">✕</button>
               </div>
               <textarea class="td-summary-area" id="td-cont-text" style="min-height:68px;" placeholder="Continue nudge prompt...">${escapeHtml(cfg.continueMode === 'custom' ? cfg.customContinuePrompt : getPresetUtilityPrompt('continue'))}</textarea>
               ${isContinuePrefillOn() ? `<div class="td-cache-note" style="font-size:10px;">Note: <b>Continue Prefill</b> is ON in your preset, so SillyTavern skips Continue Nudge until Continue Prefill is turned off.</div>` : ''}
@@ -2865,6 +2886,70 @@
         notify('Continue Nudge synced to active preset.', 'Quick Preset', 'success');
       }
     });
+
+    const bindPromptTemplates = (kind, selectId, saveBtnId, delBtnId, textEl) => {
+      const tplKey = kind === 'impersonate' ? 'impersonateTemplates' : 'continueTemplates';
+      const label = kind === 'impersonate' ? 'Impersonate' : 'Continue';
+      const selEl = document.getElementById(selectId);
+
+      const redrawOptions = (selectedId = '') => {
+        const list = getConfig()[tplKey] || [];
+        if (!selEl) return;
+        selEl.innerHTML =
+          `<option value="">— Saved Templates (${list.length}) —</option>` +
+          list.map(t => `<option value="${escapeHtml(t.id)}" ${t.id === selectedId ? 'selected' : ''}>${escapeHtml(t.name)}</option>`).join('');
+      };
+
+      selEl?.addEventListener('change', (e) => {
+        const id = e.target.value;
+        if (!id) return;
+        const curr = getConfig();
+        const found = (curr[tplKey] || []).find(t => t.id === id);
+        if (!found) return;
+        textEl.value = found.text;
+        if (kind === 'impersonate' && curr.impersonateMode === 'custom') {
+          curr.customImpersonatePrompt = found.text;
+          saveConfig(curr);
+        } else if (kind === 'continue' && curr.continueMode === 'custom') {
+          curr.customContinuePrompt = found.text;
+          saveConfig(curr);
+        }
+        notify(`Loaded ${label} template: ${found.name}`, 'Templates', 'info');
+      });
+
+      document.getElementById(saveBtnId)?.addEventListener('click', () => {
+        const text = (textEl.value || '').trim();
+        if (!text) {
+          notify('Write a prompt first before saving a template.', 'Templates', 'warning');
+          return;
+        }
+        const name = window.prompt(`Name for this ${label} template:`);
+        if (!name || !name.trim()) return;
+        const curr = getConfig();
+        const id = `tpl_${Date.now()}`;
+        curr[tplKey].push({ id, name: name.trim(), text });
+        saveConfig(curr);
+        redrawOptions(id);
+        notify(`Saved ${label} template: ${name.trim()}`, 'Templates', 'success');
+      });
+
+      document.getElementById(delBtnId)?.addEventListener('click', () => {
+        const id = selEl?.value;
+        if (!id) {
+          notify('Select a saved template to delete.', 'Templates', 'info');
+          return;
+        }
+        const curr = getConfig();
+        const target = (curr[tplKey] || []).find(t => t.id === id);
+        curr[tplKey] = (curr[tplKey] || []).filter(t => t.id !== id);
+        saveConfig(curr);
+        redrawOptions('');
+        notify(`Deleted template: ${target?.name || ''}`, 'Templates', 'info');
+      });
+    };
+
+    bindPromptTemplates('impersonate', 'td-imp-tpl-select', 'td-imp-tpl-save', 'td-imp-tpl-del', impTextEl);
+    bindPromptTemplates('continue', 'td-cont-tpl-select', 'td-cont-tpl-save', 'td-cont-tpl-del', contTextEl);
 
     document.getElementById('td-pm-search').addEventListener('input', e => drawPrompts(e.target.value));
     drawPrompts('');
