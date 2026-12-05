@@ -270,11 +270,11 @@
     let diffPos = 0;
     while (diffPos < minLen && a[diffPos] === b[diffPos]) diffPos++;
 
-    const start = Math.max(0, diffPos - 36);
+    const start = Math.max(0, diffPos - 32);
     const slice = (str) => {
       const prefix = start > 0 ? '…' : '';
-      const body = str.slice(start, diffPos + 88).replace(/\s+/g, ' ').trim();
-      const suffix = str.length > diffPos + 88 ? '…' : '';
+      const body = str.slice(start, diffPos + 96).replace(/\s+/g, ' ').trim();
+      const suffix = str.length > diffPos + 96 ? '…' : '';
       return (prefix + body + suffix) || '(empty)';
     };
 
@@ -411,16 +411,20 @@
 
     let status = 'mid';
     let label = 'Mid-Prompt Change';
-    let summary = `Cache broke at Block #${breakIdx} (${currBlock.role}). An earlier message, Author's Note, or in-chat lore entry changed.`;
+    let summary = `Cache broke at Block #${breakIdx} (${currBlock.role}), invalidating ${100 - cachedPct}% of the prompt.`;
 
     if (shifted) {
       status = 'rolling';
-      label = 'Rolling Context Cutoff';
+      label = 'Rolling Cutoff';
       summary = `Oldest messages shifted out at Block #${breakIdx} because the chat hit your context limit.`;
-    } else if (currBlock.role === 'system' || breakIdx <= 3 || cachedPct < 35) {
+    } else if (breakIdx <= 3 || cachedPct < 50) {
       status = 'early';
       label = 'Early Mutation';
       summary = `Cache broke early at Block #${breakIdx} (${currBlock.role}), invalidating ${100 - cachedPct}% of the prompt.`;
+    } else if (currBlock.role === 'system') {
+      status = 'mid';
+      label = 'Late System Injection';
+      summary = `A late system block changed at Block #${breakIdx}, keeping ${cachedPct}% of your prefix cached.`;
     }
 
     return {
@@ -1941,7 +1945,7 @@
     });
   }
 
-  // === 7. Context & Cache Analyzer Popover ===
+  // === 7. Context & Cache Analyzer Popover (Mobile-Wrapped & Toggleable Sections) ===
   function renderCachePopover() {
     const pop = document.getElementById('td-popover');
     if (!pop) return;
@@ -1961,11 +1965,11 @@
       </div>
     `;
 
+    let fixesAccHtml = '';
+    let diffAccHtml = '';
+
     if (a) {
       const pctText = a.cachedPct !== null ? `${a.cachedPct}%` : '—';
-      const fixesHtml = (a.fixes || []).length
-        ? `<div class="td-fix-list">${a.fixes.map(f => `<div class="td-fix-item">• ${escapeHtml(f)}</div>`).join('')}</div>`
-        : '';
 
       analysisHtml = `
         <div class="td-cache-card ${a.status}">
@@ -1974,7 +1978,6 @@
             <span class="td-cache-score">${pctText} prefix</span>
           </div>
           <div class="td-cache-desc">${escapeHtml(a.summary)}</div>
-          ${fixesHtml}
           <div class="td-cache-stats">
             <span>Blocks matched: <b>${a.matchedBlocks}/${a.totalBlocks}</b></span>
             <span>Reusable: <b>~${formatTokens(a.reusableTokens)}</b></span>
@@ -1982,17 +1985,44 @@
         </div>
       `;
 
-      if (a.breakIdx >= 0 && a.diff) {
-        analysisHtml += `
-          <div class="td-diff-box">
-            <div class="td-diff-head">First Breakpoint · Block #${a.breakIdx} (${escapeHtml(a.breakRole)})</div>
-            <div class="td-diff-row">
-              <span class="td-diff-tag old">Before</span>
-              <span class="td-diff-text">${escapeHtml(a.diff.before)}</span>
+      if ((a.fixes || []).length) {
+        fixesAccHtml = `
+          <div class="td-acc" id="td-cache-fix-acc" style="flex-shrink:0;">
+            <button type="button" class="td-acc-head" id="td-cache-fix-toggle">
+              <span class="td-acc-head-left">
+                <span class="td-acc-caret">▶</span>
+                <span>How to Fix (${a.fixes.length})</span>
+              </span>
+            </button>
+            <div class="td-acc-body">
+              <div class="td-fix-list">
+                ${a.fixes.map(f => `<div class="td-fix-item">• ${escapeHtml(f)}</div>`).join('')}
+              </div>
             </div>
-            <div class="td-diff-row">
-              <span class="td-diff-tag new">After</span>
-              <span class="td-diff-text">${escapeHtml(a.diff.after)}</span>
+          </div>
+        `;
+      }
+
+      if (a.breakIdx >= 0 && a.diff) {
+        diffAccHtml = `
+          <div class="td-acc" id="td-cache-diff-acc" style="flex-shrink:0;">
+            <button type="button" class="td-acc-head" id="td-cache-diff-toggle">
+              <span class="td-acc-head-left">
+                <span class="td-acc-caret">▶</span>
+                <span>First Breakpoint · #${a.breakIdx} (${escapeHtml(a.breakRole)})</span>
+              </span>
+            </button>
+            <div class="td-acc-body">
+              <div class="td-diff-box">
+                <div class="td-diff-row">
+                  <span class="td-diff-tag old">Before</span>
+                  <div class="td-diff-text">${escapeHtml(a.diff.before)}</div>
+                </div>
+                <div class="td-diff-row">
+                  <span class="td-diff-tag new">After</span>
+                  <div class="td-diff-text">${escapeHtml(a.diff.after)}</div>
+                </div>
+              </div>
             </div>
           </div>
         `;
@@ -2051,9 +2081,9 @@
       </div>
       <div class="td-pop-body">
         <div class="td-field-block" style="flex-shrink:0;">
-          <div style="display:flex;justify-content:space-between;align-items:center;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
             <span class="td-field-label">Context Spent (${ctxState.isExact ? 'Last Prompt' : 'Estimated'})</span>
-            <span style="font-size:11.5px;font-weight:600;color:var(--td-text);">${ctxState.isExact ? '' : '~'}${formatTokens(used)} / ${formatTokens(max)} (${pct}%)</span>
+            <span style="font-size:11.5px;font-weight:600;color:var(--td-text);flex-shrink:0;">${ctxState.isExact ? '' : '~'}${formatTokens(used)} / ${formatTokens(max)} (${pct}%)</span>
           </div>
           <div class="td-ctx-track" style="height:6px;">
             <div class="td-ctx-fill ${fillClass}" style="width:${pct}%;"></div>
@@ -2071,6 +2101,8 @@
         </div>
 
         ${analysisHtml}
+        ${fixesAccHtml}
+        ${diffAccHtml}
         ${providerHtml}
 
         <div class="td-acc" id="td-sim-acc" style="flex-shrink:0;">
@@ -2112,6 +2144,14 @@
 
     document.getElementById('td-warm-btn')?.addEventListener('click', (e) => {
       warmPromptCache(e.currentTarget);
+    });
+
+    document.getElementById('td-cache-fix-toggle')?.addEventListener('click', () => {
+      document.getElementById('td-cache-fix-acc')?.classList.toggle('open');
+    });
+
+    document.getElementById('td-cache-diff-toggle')?.addEventListener('click', () => {
+      document.getElementById('td-cache-diff-acc')?.classList.toggle('open');
     });
 
     document.getElementById('td-cache-blocks-toggle')?.addEventListener('click', () => {
