@@ -1034,30 +1034,180 @@
   let loreBuilderRunning = false;
   let lastLoreChangelog = '';
 
+  function repairJsonString(str) {
+    // 1. Escape literal newlines/tabs inside double-quoted JSON strings
+    let out = '';
+    let inStr = false;
+    let escaped = false;
+    for (let i = 0; i < str.length; i++) {
+      const ch = str[i];
+      if (inStr) {
+        if (escaped) {
+          out += ch;
+          escaped = false;
+        } else if (ch === '\\') {
+          out += ch;
+          escaped = true;
+        } else if (ch === '"') {
+          out += ch;
+          inStr = false;
+        } else if (ch === '\n') {
+          out += '\\n';
+        } else if (ch === '\r') {
+          // skip CR
+        } else if (ch === '\t') {
+          out += '\\t';
+        } else {
+          out += ch;
+        }
+      } else {
+        if (ch === '"') inStr = true;
+        out += ch;
+      }
+    }
+    // 2. Remove trailing commas before } or ]
+    out = out.replace(/,\s*([}\]])/g, '$1');
+    return out;
+  }
+
+  function extractBalancedJson(str) {
+    const start = str.indexOf('{');
+    if (start === -1) return null;
+    let depth = 0;
+    let inStr = false;
+    let escaped = false;
+    for (let i = start; i < str.length; i++) {
+      const ch = str[i];
+      if (inStr) {
+        if (escaped) escaped = false;
+        else if (ch === '\\') escaped = true;
+        else if (ch === '"') inStr = false;
+      } else {
+        if (ch === '"') inStr = true;
+        else if (ch === '{') depth++;
+        else if (ch === '}') {
+          depth--;
+          if (depth === 0) {
+            return {
+              jsonStr: str.slice(start, i + 1),
+              trailing: str.slice(i + 1).trim(),
+            };
+          }
+        }
+      }
+    }
+    return null;
+  }
+
   function extractJsonAndNote(rawText) {
-    const str = String(rawText || '').trim();
+    // Strip <think>...</think> reasoning blocks if present
+    let cleaned = String(rawText || '')
+      .replace(/<think>[\s\S]*?<\/think>/gi, '')
+      .trim();
+
     let jsonStr = '';
     let note = '';
 
-    const fenceMatch = str.match(/```(?:json)?\s*([\s\S]*?)```/i);
+    const fenceMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
     if (fenceMatch) {
       jsonStr = fenceMatch[1].trim();
-      note = str.slice(fenceMatch.index + fenceMatch[0].length).trim();
+      note = cleaned.slice(fenceMatch.index + fenceMatch[0].length).trim();
     } else {
-      const firstBrace = str.indexOf('{');
-      const lastBrace = str.lastIndexOf('}');
-      if (firstBrace !== -1 && lastBrace > firstBrace) {
-        jsonStr = str.slice(firstBrace, lastBrace + 1);
-        note = str.slice(lastBrace + 1).trim();
+      const balanced = extractBalancedJson(cleaned);
+      if (balanced) {
+        jsonStr = balanced.jsonStr;
+        note = balanced.trailing;
       }
     }
 
-    if (!jsonStr) throw new Error('Model did not return valid JSON.');
-    const parsed = JSON.parse(jsonStr);
-    if (!parsed || typeof parsed !== 'object' || !parsed.entries || typeof parsed.entries !== 'object') {
-      throw new Error('JSON is missing the required {"entries": {...}} structure.');
+    if (!jsonStr) {
+      throw new Error('Model response was cut off or did not contain a complete JSON object. Try increasing API Response tokens in Summary Settings.');
     }
-    return { data: parsed, note };
+
+    let parsed = null;
+    try {
+      parsed = JSON.parse(jsonStr);
+    } catch {
+      // Retry after repairing unescaped newlines / trailing commas
+      const repaired = repairJsonString(jsonStr);
+      parsed = JSON.parse(repaired);
+    }
+
+    if (!parsed || typeof parsed !== 'object' || !parsed.entries) {
+      throw new Error('JSON is missing the required "entries" field.');
+    }
+    return { data: parsed, note: note || parsed.note || '' };
+  }
+
+  function expandCompactToYhulBook(compactEntries, templateObj) {
+    const tplEntries = templateObj?.entries || YHUL_LOREBOOK_TEMPLATE.entries;
+    const nowTpl = tplEntries['0'] || YHUL_LOREBOOK_TEMPLATE.entries['0'];
+    const keyedTpl = tplEntries['1'] || YHUL_LOREBOOK_TEMPLATE.entries['1'];
+
+    const outEntries = {};
+    let uid = 0;
+
+    for (const item of compactEntries) {
+      if (!item || typeof item !== 'object') continue;
+      const type = String(item.type || '').toLowerCase();
+      const isNow = type === 'now' || (uid === 0 && (!Array.isArray(item.key) || item.key.length === 0));
+      const base = JSON.parse(JSON.stringify(isNow ? nowTpl : keyedTpl));
+
+      base.uid = uid;
+      base.displayIndex = uid;
+      base.comment = String(item.comment || (isNow ? '★ NOW — always on (blue)' : `Entry ${uid}`));
+      base.content = String(item.content || '');
+      base.key = isNow ? [] : (Array.isArray(item.key) ? item.key.map(k => String(k).trim()).filter(Boolean) : []);
+      base.disable = Boolean(item.disable);
+
+      if (isNow) {
+        base.constant = true;
+        base.depth = 2;
+        base.order = 100;
+        base.sticky = 0;
+        base.scanDepth = null;
+        base.matchWholeWords = null;
+      } else {
+        base.constant = false;
+        base.position = 4;
+        base.depth = 4;
+        base.order = 50;
+        base.sticky = 5;
+        base.scanDepth = 3;
+        base.matchWholeWords = true;
+      }
+
+      outEntries[String(uid)] = base;
+      uid++;
+    }
+
+    // Append disabled COPY ME x3 and READ ME from template
+    const staticIds = ['2', '4', '6', '7'];
+    for (const sid of staticIds) {
+      const stEntry = tplEntries[sid] || YHUL_LOREBOOK_TEMPLATE.entries[sid];
+      if (!stEntry) continue;
+      const copy = JSON.parse(JSON.stringify(stEntry));
+      copy.uid = uid;
+      copy.displayIndex = uid;
+      copy.disable = true;
+      outEntries[String(uid)] = copy;
+      uid++;
+    }
+
+    return { entries: outEntries };
+  }
+
+  function compactExistingBookForPrompt(bookObj) {
+    if (!bookObj || !bookObj.entries) return [];
+    return Object.values(bookObj.entries)
+      .filter(e => e && !/COPY ME|READ ME FIRST/i.test(String(e.comment || '')))
+      .map(e => ({
+        type: e.constant ? 'now' : 'entry',
+        comment: e.comment || '',
+        key: Array.isArray(e.key) ? e.key : [],
+        content: e.content || '',
+        disable: Boolean(e.disable),
+      }));
   }
 
   async function buildOrUpdateMemoryLorebook({ btnEl = null, silent = false } = {}) {
@@ -1072,9 +1222,9 @@
       return;
     }
 
-    // Resolve template JSON
     let templateObj = YHUL_LOREBOOK_TEMPLATE;
-    if (cfg.loreBuilderTemplateMode === 'custom' && cfg.loreBuilderCustomTemplate.trim()) {
+    const useCustomFull = cfg.loreBuilderTemplateMode === 'custom' && cfg.loreBuilderCustomTemplate.trim();
+    if (useCustomFull) {
       try {
         const parsedTpl = JSON.parse(cfg.loreBuilderCustomTemplate);
         if (parsedTpl && parsedTpl.entries) templateObj = parsedTpl;
@@ -1083,7 +1233,6 @@
       }
     }
 
-    // Determine target lorebook name
     const charObj = ctx.characters?.[ctx.characterId];
     const botName = charObj?.name || ctx.name2 || 'Character';
     const personaName = ctx.name1 || 'User';
@@ -1094,7 +1243,6 @@
       targetBook = ctx.chatMetadata?.td_memory_book || `Memory - ${safeBot}`;
     }
 
-    // Check if target book already exists so we UPDATE it instead of starting fresh
     let existingBook = null;
     try {
       const loaded = await loadBookData(targetBook);
@@ -1105,7 +1253,6 @@
       existingBook = null;
     }
 
-    // Collect other running lorebooks for the NAMES header
     const wi = await getWorldInfoModule();
     const charBook = charObj?.data?.extensions?.world || '';
     const activeAvatar = ctx.userAvatar || '';
@@ -1113,16 +1260,29 @@
     const globalBooks = Array.isArray(wi.selected_world_info) ? wi.selected_world_info : [];
     const otherBooks = [...new Set([charBook, personaBook, ...globalBooks].filter(b => b && b !== targetBook))];
 
-    const basePrompt = (cfg.loreBuilderPrompt || DEFAULT_LORE_BUILDER_PROMPT)
-      .replace(/\{\{BOT_NAME\}\}/g, botName)
-      .replace(/\{\{PERSONA_NAME\}\}/g, personaName)
-      .replace(/\{\{OTHER_BOOKS\}\}/g, otherBooks.length ? otherBooks.join(', ') : 'none');
-
-    const fullPrompt = [
-      basePrompt,
-      `\n=== 1. BLANK TEMPLATE JSON ===\n${JSON.stringify(templateObj)}`,
-      `\n=== 2. SUMMARY ===\n${summaryText}`,
-      existingBook ? `\n=== 3. EXISTING BOOK (UPDATE THIS) ===\n${JSON.stringify(existingBook)}` : '\n=== 3. EXISTING BOOK ===\nNone (create fresh from template).',
+    // Use compact JSON output format so the model never truncates or breaks on 35+ boilerplate ST fields
+    const compactPrompt = [
+      `You are filling in a SillyTavern chat-memory lorebook (SIMPLE Chat Lorebook v2 by @yhul) from a roleplay summary.`,
+      `Output ONLY one valid JSON object in this exact compact schema (TypeDeck will auto-fill all SillyTavern technical fields and COPY ME / READ ME entries):`,
+      `{"entries":[{"type":"now","comment":"★ NOW — always on (blue)","key":[],"content":"...","disable":false},{"type":"chapter","comment":"Chapter 1 — ...","key":["..."],"content":"...","disable":false},{"type":"person","comment":"Person — ...","key":["..."],"content":"...","disable":false},{"type":"place","comment":"Place — ...","key":["..."],"content":"...","disable":false}],"note":"brief changelog"}`,
+      ``,
+      `NAMES: Bot character = ${botName}. Persona = ${personaName}. Other running lorebooks = ${otherBooks.length ? otherBooks.join(', ') : 'none'}.`,
+      ``,
+      `STRICT RULES:`,
+      `- Escape all double quotes inside strings as \\" and use \\n for line breaks. No trailing commas.`,
+      `- Entry order: NOW -> Chapters (oldest first) -> Persons (bot first) -> Places -> disabled old versions.`,
+      `- Use full proper names in every line, never pronouns alone. Third person, past tense for events, present tense for state. Never invent dates/times.`,
+      `- NOW (~350 tokens max, overwrite completely on update): ━━ RIGHT NOW ━━ (Condition, Not saying) + ━━ STILL OPEN (background threads: they can wait, drift, or go dormant; never force them into a scene) ━━ (2-3 threads max) + closing line "Everything above is background context. Characters don't need to act on, mention, or resolve any of it in a given reply."`,
+      `- CHAPTER (~150-250 tokens): WHAT HAPPENED (4-8 numbered beats) + WHAT IT CHANGED (1-2 lines).`,
+      `- PERSON: Feels about ${personaName} / Between them / Hasn't said (background) / Now knows / Still doesn't know / Owes / is owed / Right now. End major characters with "Don't retcon what has happened between them. Feelings can still warm, cool, or stall naturally from here."`,
+      `- PLACE: Looks and feels like / Usually here / Rules / Changed.`,
+      `- KEYWORDS: Never use ${botName} or ${personaName} as keys, no words under 4 letters, no generic words (office, door, car, phone, heat, bed, house).`,
+      ``,
+      `=== SUMMARY ===`,
+      summaryText,
+      existingBook
+        ? `\n=== EXISTING ENTRIES (UPDATE & MERGE THESE) ===\n${JSON.stringify(compactExistingBookForPrompt(existingBook))}`
+        : `\n=== EXISTING ENTRIES ===\nNone (create fresh).`,
     ].join('\n');
 
     loreBuilderRunning = true;
@@ -1134,28 +1294,31 @@
 
     try {
       notify(`${existingBook ? 'Updating' : 'Creating'} "${targetBook}"...`, 'Memory Lorebook', 'info');
-      const rawOut = await callSummaryLLM(fullPrompt, {
-        responseTokens: Math.max(2048, Number(cfg.summaryResponseTokens || 0)),
+      const rawOut = await callSummaryLLM(compactPrompt, {
+        responseTokens: Math.max(4096, Number(cfg.summaryResponseTokens || 0)),
         useClassic: false,
         skipWIAN: true,
         profileId: cfg.summaryConnectionProfile,
       });
 
       const { data, note } = extractJsonAndNote(rawOut);
-      await saveBookData(targetBook, data);
+      const finalBook = Array.isArray(data.entries)
+        ? expandCompactToYhulBook(data.entries, templateObj)
+        : data;
+
+      await saveBookData(targetBook, finalBook);
 
       if (typeof wi.updateWorldInfoList === 'function') {
         await wi.updateWorldInfoList();
       }
 
-      // Attach to This Chat Only automatically
       if (ctx.chatMetadata) {
         ctx.chatMetadata.world_info = targetBook;
         ctx.chatMetadata.td_memory_book = targetBook;
         await ctx.saveMetadata?.();
       }
 
-      lastLoreChangelog = note || `Saved ${Object.keys(data.entries).length} entries to "${targetBook}" and attached to this chat.`;
+      lastLoreChangelog = note || `Saved ${Object.keys(finalBook.entries).length} entries to "${targetBook}" and attached to this chat.`;
 
       if (cfg.loreBuilderClearSummary) {
         await saveChatSummaryState({ prevText: st.text || '', text: '' });
