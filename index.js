@@ -1,0 +1,1909 @@
+(() => {
+  const EXT_KEY = 'typedeck';
+  const SUMMARY_PROMPT_KEY = 'td_chat_summary_prompt';
+  const NAV_PAGE_SIZE = 10;
+  const DEFAULT_SUM_INSTRUCTION =
+    'Summarize the following roleplay excerpt into concise, factual third-person bullet points. Capture key plot events, location changes, character decisions, relationship shifts, and unresolved threads. Do not include meta commentary.';
+
+  const AUTOCLOSE_PAIRS = {
+    '"': '"',
+    '*': '*',
+    '(': ')',
+    '[': ']',
+    '`': '`',
+  };
+  const AUTOCLOSE_CLOSERS = new Set(Object.values(AUTOCLOSE_PAIRS));
+
+  let activePopover = null;
+  let wiModuleCache = null;
+  let toastTimer = null;
+  let autocloseBound = false;
+  let navPage = 1;
+  let navQuery = '';
+
+  function getCtx() {
+    return SillyTavern.getContext();
+  }
+
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function stripPreview(text = '') {
+    return String(text)
+      .replace(/<[^>]*>/g, ' ')
+      .replace(/[*_~`#>]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function notify(message, title = '', type = 'success') {
+    if (typeof window.toastr !== 'undefined' && typeof window.toastr[type] === 'function') {
+      window.toastr[type](message, title);
+      return;
+    }
+    let el = document.getElementById('td-toast');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'td-toast';
+      document.body.appendChild(el);
+    }
+    el.textContent = title ? `${title}: ${message}` : message;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+  }
+
+  async function getWorldInfoModule() {
+    if (wiModuleCache) return wiModuleCache;
+    try {
+      wiModuleCache = await import('/scripts/world-info.js');
+    } catch {
+      wiModuleCache = {};
+    }
+    return wiModuleCache;
+  }
+
+  async function loadBookData(name) {
+    const wi = await getWorldInfoModule();
+    if (typeof wi.loadWorldInfo === 'function') {
+      return await wi.loadWorldInfo(name);
+    }
+    const ctx = getCtx();
+    const res = await fetch('/api/worldinfo/get', {
+      method: 'POST',
+      headers: ctx.getRequestHeaders?.() || { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name }),
+    });
+    return res.ok ? await res.json() : null;
+  }
+
+  async function saveBookData(name, data) {
+    const wi = await getWorldInfoModule();
+    if (typeof wi.saveWorldInfo === 'function') {
+      await wi.saveWorldInfo(name, data, true);
+      return;
+    }
+    const ctx = getCtx();
+    await fetch('/api/worldinfo/edit', {
+      method: 'POST',
+      headers: ctx.getRequestHeaders?.() || { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, data }),
+    });
+  }
+
+  async function runSlash(cmd, fallbackSelector = null) {
+    const ctx = getCtx();
+    try {
+      if (typeof ctx.executeSlashCommandsWithOptions === 'function') {
+        await ctx.executeSlashCommandsWithOptions(cmd, { handleParserErrors: false });
+        return true;
+      }
+      if (typeof ctx.executeSlashCommands === 'function') {
+        await ctx.executeSlashCommands(cmd);
+        return true;
+      }
+    } catch (err) {
+      console.warn('[TypeDeck] Slash cmd failed:', cmd, err);
+    }
+    if (fallbackSelector) {
+      const el = document.querySelector(fallbackSelector);
+      if (el) {
+        el.click();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function clickFirst(selectors) {
+    for (const sel of selectors) {
+      const el = document.querySelector(sel);
+      if (el) {
+        el.click();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function getDefaultConfig() {
+    return {
+      order: ICON_CATALOG.map(i => i.id),
+      enabled: Object.fromEntries(ICON_CATALOG.map(i => [i.id, i.enabledByDefault])),
+      recentPersonas: [],
+      recentConnections: [],
+      recentCharacters: [],
+      summaryRemindEvery: 20,
+      summaryInstruction: DEFAULT_SUM_INSTRUCTION,
+      autocloseEnabled: true,
+    };
+  }
+
+  function getConfig() {
+    const ctx = getCtx();
+    if (!ctx.extensionSettings[EXT_KEY]) {
+      ctx.extensionSettings[EXT_KEY] = getDefaultConfig();
+    }
+    const cfg = ctx.extensionSettings[EXT_KEY];
+    if (!Array.isArray(cfg.order)) cfg.order = [];
+    if (!cfg.enabled) cfg.enabled = {};
+    if (!Array.isArray(cfg.recentPersonas)) cfg.recentPersonas = [];
+    if (!Array.isArray(cfg.recentConnections)) cfg.recentConnections = [];
+    if (!Array.isArray(cfg.recentCharacters)) cfg.recentCharacters = [];
+    if (typeof cfg.summaryRemindEvery !== 'number') cfg.summaryRemindEvery = 20;
+    if (!cfg.summaryInstruction) cfg.summaryInstruction = DEFAULT_SUM_INSTRUCTION;
+    if (typeof cfg.autocloseEnabled !== 'boolean') cfg.autocloseEnabled = true;
+
+    const validIds = new Set(ICON_CATALOG.map(i => i.id));
+    cfg.order = cfg.order.filter(id => validIds.has(id));
+
+    for (const item of ICON_CATALOG) {
+      if (!cfg.order.includes(item.id)) cfg.order.push(item.id);
+      if (typeof cfg.enabled[item.id] !== 'boolean') cfg.enabled[item.id] = item.enabledByDefault;
+    }
+    return cfg;
+  }
+
+  function saveConfig(cfg) {
+    const ctx = getCtx();
+    ctx.extensionSettings[EXT_KEY] = cfg;
+    ctx.saveSettingsDebounced?.();
+  }
+
+  function pushRecent(key, value) {
+    if (!value) return;
+    const cfg = getConfig();
+    cfg[key] = [value, ...cfg[key].filter(v => v !== value)].slice(0, 6);
+    saveConfig(cfg);
+  }
+
+  // === Auto-Close Markdown (Mobile-Safe) ===
+  function syncTextarea(el) {
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  function bindAutoclose() {
+    if (autocloseBound) return;
+    autocloseBound = true;
+
+    document.addEventListener('beforeinput', (e) => {
+      if (!getConfig().autocloseEnabled) return;
+
+      const el = e.target;
+      if (!el || el.id !== 'send_textarea') return;
+
+      const start = el.selectionStart;
+      const end = el.selectionEnd;
+      const val = el.value;
+
+      // Backspace inside empty pair deletes both chars
+      if (e.inputType === 'deleteContentBackward' && start === end && start > 0) {
+        const prev = val[start - 1];
+        const next = val[start];
+        if (AUTOCLOSE_PAIRS[prev] && AUTOCLOSE_PAIRS[prev] === next) {
+          e.preventDefault();
+          el.value = val.slice(0, start - 1) + val.slice(start + 1);
+          el.setSelectionRange(start - 1, start - 1);
+          syncTextarea(el);
+        }
+        return;
+      }
+
+      if (e.inputType !== 'insertText' || !e.data || e.data.length !== 1) return;
+
+      const ch = e.data;
+      const prev = val[start - 1] || '';
+      const next = val[end] || '';
+
+      // 1. Wrap highlighted selection
+      if (start !== end && AUTOCLOSE_PAIRS[ch]) {
+        e.preventDefault();
+        const selected = val.slice(start, end);
+        const close = AUTOCLOSE_PAIRS[ch];
+        el.value = val.slice(0, start) + ch + selected + close + val.slice(end);
+        el.setSelectionRange(start + 1, end + 1);
+        syncTextarea(el);
+        return;
+      }
+
+      // 2. Expand '*' inside '*|*' into '**|**'
+      if (ch === '*' && prev === '*' && next === '*') {
+        e.preventDefault();
+        el.value = val.slice(0, start) + '**' + val.slice(end);
+        el.setSelectionRange(start + 1, start + 1);
+        syncTextarea(el);
+        return;
+      }
+
+      // 3. Skip over closing char if cursor is right before it
+      if (AUTOCLOSE_CLOSERS.has(ch) && next === ch && (!AUTOCLOSE_PAIRS[ch] || prev !== ch)) {
+        e.preventDefault();
+        el.setSelectionRange(start + 1, start + 1);
+        return;
+      }
+
+      // 4. Insert pair
+      if (AUTOCLOSE_PAIRS[ch]) {
+        e.preventDefault();
+        const close = AUTOCLOSE_PAIRS[ch];
+        el.value = val.slice(0, start) + ch + close + val.slice(end);
+        el.setSelectionRange(start + 1, start + 1);
+        syncTextarea(el);
+      }
+    });
+  }
+
+  function syncAutocloseToggles() {
+    const enabled = Boolean(getConfig().autocloseEnabled);
+    document.querySelectorAll('.td-autoclose-cb').forEach(cb => {
+      cb.checked = enabled;
+    });
+  }
+
+  // === Per-Chat Summary State & Prompt Injection ===
+  function getChatSummaryState() {
+    const ctx = getCtx();
+    if (!ctx.chatMetadata) {
+      return { text: '', lastIdx: -1, injectMode: 'top' };
+    }
+    if (!ctx.chatMetadata.td_summary) {
+      ctx.chatMetadata.td_summary = { text: '', lastIdx: -1, injectMode: 'top' };
+    }
+    return ctx.chatMetadata.td_summary;
+  }
+
+  async function saveChatSummaryState(patch) {
+    const ctx = getCtx();
+    if (!ctx.chatMetadata) return;
+    const curr = getChatSummaryState();
+    ctx.chatMetadata.td_summary = { ...curr, ...patch };
+    await ctx.saveMetadata?.();
+    syncSummaryInjection();
+    updateSummaryBadge();
+  }
+
+  function syncSummaryInjection() {
+    const ctx = getCtx();
+    if (typeof ctx.setExtensionPrompt !== 'function') return;
+
+    const st = getChatSummaryState();
+    const text = (st.text || '').trim();
+
+    if (!text || st.injectMode === 'off') {
+      ctx.setExtensionPrompt(SUMMARY_PROMPT_KEY, '', 0, 0);
+      return;
+    }
+
+    const formatted = `[Story Summary so far]\n${text}`;
+    if (st.injectMode === 'in_chat') {
+      ctx.setExtensionPrompt(SUMMARY_PROMPT_KEY, formatted, 1, 4);
+    } else {
+      ctx.setExtensionPrompt(SUMMARY_PROMPT_KEY, formatted, 0, 0);
+    }
+  }
+
+  function getUnsummarizedCount() {
+    const ctx = getCtx();
+    const total = (ctx.chat || []).length;
+    if (total === 0) return 0;
+    const st = getChatSummaryState();
+    return Math.max(0, total - 1 - Number(st.lastIdx ?? -1));
+  }
+
+  function updateSummaryBadge(shouldToast = false) {
+    const cfg = getConfig();
+    const threshold = Number(cfg.summaryRemindEvery || 0);
+    const count = getUnsummarizedCount();
+
+    const btn = document.querySelector('.td-icon-btn[data-id="summary"]');
+    if (btn) {
+      let badge = btn.querySelector('.td-dock-badge');
+      if (threshold > 0 && count >= threshold) {
+        if (!badge) {
+          badge = document.createElement('span');
+          badge.className = 'td-dock-badge';
+          btn.appendChild(badge);
+        }
+        badge.textContent = count > 99 ? '99+' : String(count);
+      } else if (badge) {
+        badge.remove();
+      }
+    }
+
+    if (shouldToast && threshold > 0 && count > 0 && count % threshold === 0) {
+      notify(`${count} messages since last summary. Tap the Summary icon to update.`, 'Summary Reminder', 'info');
+    }
+  }
+
+  // === Message Navigator Modal ===
+  function getNavFilteredMessages() {
+    const ctx = getCtx();
+    const chat = Array.isArray(ctx.chat) ? ctx.chat : [];
+    const q = navQuery.trim().toLowerCase();
+    const items = [];
+
+    for (let i = 0; i < chat.length; i++) {
+      const m = chat[i];
+      if (!m || m.is_system) continue;
+
+      const name = m.name || (m.is_user ? 'You' : 'Character');
+      const raw = String(m.mes || '');
+
+      if (q) {
+        const idMatch = q.startsWith('#') ? String(i) === q.slice(1) : String(i) === q;
+        const textMatch = raw.toLowerCase().includes(q) || name.toLowerCase().includes(q);
+        if (!idMatch && !textMatch) continue;
+      }
+
+      items.push({
+        index: i,
+        name,
+        preview: stripPreview(raw) || '(empty message)',
+      });
+    }
+    return items;
+  }
+
+  async function jumpToMessage(index) {
+    closeMessageNavigator();
+    const jumped = await runSlash(`/chat-jump ${index}`);
+    setTimeout(() => {
+      const mesEl = document.querySelector(`#chat .mes[mesid="${index}"]`);
+      if (mesEl) {
+        if (!jumped) mesEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        mesEl.classList.add('td-find-flash');
+        setTimeout(() => mesEl.classList.remove('td-find-flash'), 1600);
+      }
+    }, 140);
+  }
+
+  function renderNavigatorList() {
+    const backdrop = document.getElementById('td-nav-backdrop');
+    if (!backdrop) return;
+
+    const items = getNavFilteredMessages();
+    const total = items.length;
+    const totalPages = Math.max(1, Math.ceil(total / NAV_PAGE_SIZE));
+    navPage = Math.min(Math.max(1, navPage), totalPages);
+
+    const start = (navPage - 1) * NAV_PAGE_SIZE;
+    const slice = items.slice(start, start + NAV_PAGE_SIZE);
+    const rangeText = total === 0 ? '0 of 0' : `${start + 1}–${start + slice.length} of ${total}`;
+
+    backdrop.querySelector('.td-nav-sub').textContent = rangeText;
+    backdrop.querySelector('.td-nav-page').textContent = rangeText;
+
+    const listEl = backdrop.querySelector('.td-nav-list');
+    listEl.innerHTML = '';
+
+    if (!slice.length) {
+      const empty = document.createElement('div');
+      empty.className = 'td-nav-empty';
+      empty.textContent = navQuery ? 'No matching messages.' : 'No messages in this chat yet.';
+      listEl.appendChild(empty);
+    } else {
+      const frag = document.createDocumentFragment();
+      for (const item of slice) {
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.className = 'td-nav-item';
+        row.innerHTML = `
+          <div class="td-nav-meta">
+            <span class="td-nav-id">#${item.index}</span>
+            <span class="td-nav-name">${escapeHtml(item.name)}</span>
+          </div>
+          <div class="td-nav-preview">${escapeHtml(item.preview)}</div>
+        `;
+        row.addEventListener('click', () => jumpToMessage(item.index));
+        frag.appendChild(row);
+      }
+      listEl.appendChild(frag);
+    }
+
+    backdrop.querySelector('[data-act="first"]').disabled = navPage <= 1;
+    backdrop.querySelector('[data-act="prev"]').disabled = navPage <= 1;
+    backdrop.querySelector('[data-act="next"]').disabled = navPage >= totalPages;
+    backdrop.querySelector('[data-act="last"]').disabled = navPage >= totalPages;
+  }
+
+  function openMessageNavigator() {
+    closePopover();
+    const backdrop = document.getElementById('td-nav-backdrop');
+    if (!backdrop) return;
+
+    navQuery = '';
+    const searchEl = backdrop.querySelector('.td-nav-search');
+    if (searchEl) searchEl.value = '';
+
+    const total = getNavFilteredMessages().length;
+    navPage = Math.max(1, Math.ceil(total / NAV_PAGE_SIZE));
+
+    backdrop.classList.add('open');
+    renderNavigatorList();
+  }
+
+  function closeMessageNavigator() {
+    document.getElementById('td-nav-backdrop')?.classList.remove('open');
+  }
+
+  // === Popover & Modal Controllers ===
+  function openCustomizeModal() {
+    closePopover();
+    document.getElementById('td-modal-backdrop')?.classList.add('open');
+    renderModalList('');
+  }
+
+  function closePopover() {
+    activePopover = null;
+    const pop = document.getElementById('td-popover');
+    if (pop) {
+      pop.classList.remove('open');
+      pop.innerHTML = '';
+    }
+    document.querySelectorAll('.td-icon-btn.active').forEach(b => b.classList.remove('active'));
+  }
+
+  function togglePopover(type) {
+    if (activePopover === type) {
+      closePopover();
+      return;
+    }
+    activePopover = type;
+    document.querySelectorAll('.td-icon-btn.active').forEach(b => b.classList.remove('active'));
+    document.querySelector(`.td-icon-btn[data-id="${type}"]`)?.classList.add('active');
+
+    const pop = document.getElementById('td-popover');
+    if (!pop) return;
+    pop.classList.add('open');
+
+    if (type === 'character') renderCharacterPopover();
+    else if (type === 'persona') renderPersonaPopover();
+    else if (type === 'connections') renderConnectionsPopover();
+    else if (type === 'worldinfo') renderLorebookPopover();
+    else if (type === 'presets') renderPresetPopover();
+    else if (type === 'summary') renderSummaryPopover();
+    else if (type === 'tools') renderToolsPopover();
+  }
+
+  // === 1. Quick Character Switcher Popover ===
+  function getCharactersList() {
+    const ctx = getCtx();
+    const chars = Array.isArray(ctx.characters) ? ctx.characters : [];
+    const activeId = ctx.characterId !== undefined && ctx.characterId !== null ? String(ctx.characterId) : '';
+
+    return chars.map((ch, idx) => {
+      const tags = Array.isArray(ch.tags) ? ch.tags : Array.isArray(ch.data?.tags) ? ch.data.tags : [];
+      const creator = ch.creator || ch.data?.creator || '';
+      const subtitle = tags.length ? tags.slice(0, 3).join(' · ') : creator || 'Character';
+      return {
+        chid: idx,
+        avatar: ch.avatar || '',
+        name: ch.name || 'Unnamed Character',
+        subtitle,
+        imgUrl: ch.avatar ? `/thumbnail?type=avatar&file=${encodeURIComponent(ch.avatar)}` : '',
+        isActive: String(idx) === activeId,
+      };
+    });
+  }
+
+  async function selectCharacter(ch) {
+    pushRecent('recentCharacters', ch.avatar || String(ch.chid));
+    const ctx = getCtx();
+    closePopover();
+
+    if (typeof ctx.selectCharacterById === 'function') {
+      await ctx.selectCharacterById(String(ch.chid));
+    } else {
+      const tile = document.querySelector(`.character_select[chid="${ch.chid}"]`);
+      if (tile) tile.click();
+    }
+    notify(ch.name, 'Character Switched', 'success');
+  }
+
+  function renderCharacterPopover() {
+    const pop = document.getElementById('td-popover');
+    pop.innerHTML = `
+      <div class="td-pop-search-wrap">
+        <input type="text" class="td-pop-search" id="td-char-search" placeholder="Search characters or tags...">
+      </div>
+      <div class="td-pop-body" id="td-char-body"></div>
+    `;
+
+    const input = document.getElementById('td-char-search');
+    const draw = (q = '') => {
+      const body = document.getElementById('td-char-body');
+      if (!body) return;
+      const all = getCharactersList();
+      const cfg = getConfig();
+      const query = q.trim().toLowerCase();
+
+      const filtered = query
+        ? all.filter(c => c.name.toLowerCase().includes(query) || c.subtitle.toLowerCase().includes(query))
+        : all;
+
+      if (!filtered.length) {
+        body.innerHTML = `<div class="td-pop-empty">No characters found.</div>`;
+        return;
+      }
+
+      const keyOf = c => c.avatar || String(c.chid);
+      const recentSet = new Set(cfg.recentCharacters);
+      const recents = !query
+        ? cfg.recentCharacters.map(k => filtered.find(c => keyOf(c) === k)).filter(Boolean)
+        : [];
+      const others = filtered.filter(c => query || !recentSet.has(keyOf(c)));
+
+      const cardHtml = c => `
+        <button type="button" class="td-pop-card ${c.isActive ? 'active' : ''}" data-chid="${c.chid}">
+          <img class="td-pop-avatar" src="${c.imgUrl}" alt="" onerror="this.style.visibility='hidden'">
+          <div class="td-pop-text">
+            <div class="td-pop-title">${escapeHtml(c.name)}</div>
+            <div class="td-pop-sub">${escapeHtml(c.subtitle)}</div>
+          </div>
+        </button>
+      `;
+
+      let html = '';
+      if (recents.length) {
+        html += `<div class="td-pop-section"><span>Recently Used</span><span class="td-pop-count">${recents.length}</span></div>`;
+        html += recents.map(cardHtml).join('');
+      }
+      if (others.length) {
+        html += `<div class="td-pop-section"><span>All Characters</span><span class="td-pop-count">${others.length}</span></div>`;
+        html += others.slice(0, 80).map(cardHtml).join('');
+      }
+      body.innerHTML = html;
+
+      body.querySelectorAll('.td-pop-card').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const match = all.find(c => String(c.chid) === btn.dataset.chid);
+          if (match) selectCharacter(match);
+        });
+      });
+    };
+
+    input.addEventListener('input', e => draw(e.target.value));
+    draw('');
+  }
+
+  // === 2. Persona Switcher Popover ===
+  function getPersonasList() {
+    const ctx = getCtx();
+    const pu = ctx.powerUserSettings || {};
+    const personas = pu.personas || {};
+    const descs = pu.persona_descriptions || {};
+    const activeAvatar =
+      ctx.userAvatar ||
+      document.querySelector('#user_avatar_block .avatar-container.selected')?.getAttribute('data-avatar-id') ||
+      '';
+
+    return Object.entries(personas).map(([avatar, name]) => {
+      const meta = descs[avatar] || {};
+      const subtitle = meta.title || (meta.description ? meta.description.slice(0, 48) : 'Persona');
+      return {
+        avatar,
+        name: name || avatar.replace(/\.[^.]+$/, ''),
+        subtitle,
+        imgUrl: `/User Avatars/${encodeURIComponent(avatar)}`,
+        isActive: avatar === activeAvatar,
+      };
+    });
+  }
+
+  async function selectPersona(p) {
+    pushRecent('recentPersonas', p.avatar);
+    const tile = document.querySelector(`#user_avatar_block .avatar-container[data-avatar-id="${CSS.escape(p.avatar)}"]`);
+    if (tile) {
+      tile.click();
+      closePopover();
+      return;
+    }
+    await runSlash(`/persona ${p.name}`);
+    closePopover();
+  }
+
+  function renderPersonaPopover() {
+    const pop = document.getElementById('td-popover');
+    pop.innerHTML = `
+      <div class="td-pop-search-wrap">
+        <input type="text" class="td-pop-search" id="td-persona-search" placeholder="Search personas...">
+      </div>
+      <div class="td-pop-body" id="td-persona-body"></div>
+    `;
+
+    const input = document.getElementById('td-persona-search');
+    const draw = (q = '') => {
+      const body = document.getElementById('td-persona-body');
+      if (!body) return;
+      const all = getPersonasList();
+      const cfg = getConfig();
+      const query = q.trim().toLowerCase();
+
+      const filtered = query
+        ? all.filter(p => p.name.toLowerCase().includes(query) || p.subtitle.toLowerCase().includes(query))
+        : all;
+
+      if (!filtered.length) {
+        body.innerHTML = `<div class="td-pop-empty">No personas found.</div>`;
+        return;
+      }
+
+      const recentSet = new Set(cfg.recentPersonas);
+      const recents = !query
+        ? cfg.recentPersonas.map(id => filtered.find(p => p.avatar === id)).filter(Boolean)
+        : [];
+      const others = filtered.filter(p => query || !recentSet.has(p.avatar));
+
+      const cardHtml = p => `
+        <button type="button" class="td-pop-card ${p.isActive ? 'active' : ''}" data-avatar="${escapeHtml(p.avatar)}">
+          <img class="td-pop-avatar" src="${p.imgUrl}" alt="" onerror="this.style.visibility='hidden'">
+          <div class="td-pop-text">
+            <div class="td-pop-title">${escapeHtml(p.name)}</div>
+            <div class="td-pop-sub">${escapeHtml(p.subtitle)}</div>
+          </div>
+        </button>
+      `;
+
+      let html = '';
+      if (recents.length) {
+        html += `<div class="td-pop-section"><span>Recently Used</span><span class="td-pop-count">${recents.length}</span></div>`;
+        html += recents.map(cardHtml).join('');
+      }
+      if (others.length) {
+        html += `<div class="td-pop-section"><span>All Personas</span><span class="td-pop-count">${others.length}</span></div>`;
+        html += others.map(cardHtml).join('');
+      }
+      body.innerHTML = html;
+
+      body.querySelectorAll('.td-pop-card').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const match = all.find(p => p.avatar === btn.dataset.avatar);
+          if (match) selectPersona(match);
+        });
+      });
+    };
+
+    input.addEventListener('input', e => draw(e.target.value));
+    draw('');
+  }
+
+  // === 3. Connection Profiles Popover ===
+  function getConnectionProfiles() {
+    const ctx = getCtx();
+    const cm = ctx.extensionSettings?.connectionManager;
+    const profiles = Array.isArray(cm?.profiles) ? cm.profiles : [];
+    const selectedId = cm?.selectedProfile || document.getElementById('connection_profiles')?.value || '';
+
+    if (profiles.length) {
+      return profiles.map(pr => ({
+        id: pr.id,
+        name: pr.name || 'Unnamed Profile',
+        subtitle: [pr.api || pr.mode, pr.model].filter(Boolean).join(' / ') || 'Connection profile',
+        isActive: pr.id === selectedId,
+      }));
+    }
+
+    const sel = document.getElementById('connection_profiles');
+    if (sel) {
+      return Array.from(sel.options)
+        .filter(o => o.value)
+        .map(o => ({
+          id: o.value,
+          name: o.textContent.trim(),
+          subtitle: 'Connection profile',
+          isActive: o.value === sel.value,
+        }));
+    }
+    return [];
+  }
+
+  async function selectConnectionProfile(prof) {
+    pushRecent('recentConnections', prof.id);
+    const sel = document.getElementById('connection_profiles');
+    if (sel) {
+      sel.value = prof.id;
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    } else {
+      await runSlash(`/profile ${prof.name}`);
+    }
+    closePopover();
+    notify(`${prof.name} (${prof.subtitle})`, 'Connection Switched', 'success');
+  }
+
+  function renderConnectionsPopover() {
+    const pop = document.getElementById('td-popover');
+    pop.innerHTML = `
+      <div class="td-pop-search-wrap">
+        <input type="text" class="td-pop-search" id="td-conn-search" placeholder="Search connections, providers, models...">
+      </div>
+      <div class="td-pop-body" id="td-conn-body"></div>
+    `;
+
+    const input = document.getElementById('td-conn-search');
+    const draw = (q = '') => {
+      const body = document.getElementById('td-conn-body');
+      if (!body) return;
+      const all = getConnectionProfiles();
+      const cfg = getConfig();
+      const query = q.trim().toLowerCase();
+
+      if (!all.length) {
+        body.innerHTML = `
+          <div class="td-pop-empty">
+            No Connection Manager profiles found.<br><br>
+            <button type="button" class="td-btn" id="td-open-api-drawer">Open API Connections Panel</button>
+          </div>
+        `;
+        document.getElementById('td-open-api-drawer')?.addEventListener('click', () => {
+          closePopover();
+          clickFirst(['#sys-settings-button .drawer-icon', '#api_button', '#sys-settings-button']);
+        });
+        return;
+      }
+
+      const filtered = query
+        ? all.filter(p => p.name.toLowerCase().includes(query) || p.subtitle.toLowerCase().includes(query))
+        : all;
+
+      const recentSet = new Set(cfg.recentConnections);
+      const recents = !query
+        ? cfg.recentConnections.map(id => filtered.find(p => p.id === id)).filter(Boolean)
+        : [];
+      const others = filtered.filter(p => query || !recentSet.has(p.id));
+
+      const cardHtml = p => `
+        <button type="button" class="td-pop-card ${p.isActive ? 'active' : ''}" data-id="${escapeHtml(p.id)}">
+          <div class="td-pop-icon"><i class="fa-solid fa-link"></i></div>
+          <div class="td-pop-text">
+            <div class="td-pop-title">${escapeHtml(p.name)}</div>
+            <div class="td-pop-sub">${escapeHtml(p.subtitle)}</div>
+          </div>
+        </button>
+      `;
+
+      let html = '';
+      if (recents.length) {
+        html += `<div class="td-pop-section"><span>Recently Used</span><span class="td-pop-count">${recents.length}</span></div>`;
+        html += recents.map(cardHtml).join('');
+      }
+      if (others.length) {
+        html += `<div class="td-pop-section"><span>All Profiles</span><span class="td-pop-count">${others.length}</span></div>`;
+        html += others.map(cardHtml).join('');
+      }
+      body.innerHTML = html;
+
+      body.querySelectorAll('.td-pop-card').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const match = all.find(p => p.id === btn.dataset.id);
+          if (match) selectConnectionProfile(match);
+        });
+      });
+    };
+
+    input.addEventListener('input', e => draw(e.target.value));
+    draw('');
+  }
+
+  // === 4. Quick Lore Popover ===
+  async function renderLorebookPopover() {
+    const pop = document.getElementById('td-popover');
+    const ctx = getCtx();
+    const wi = await getWorldInfoModule();
+
+    const wiSelect = document.getElementById('world_info');
+    const allBooks = Array.isArray(wi.world_names) && wi.world_names.length
+      ? [...wi.world_names]
+      : wiSelect
+        ? Array.from(wiSelect.options).map(o => o.textContent.trim()).filter(Boolean)
+        : [];
+
+    const charObj = ctx.characters?.[ctx.characterId];
+    const charName = charObj?.name || ctx.name2 || 'Character';
+    const charBook = charObj?.data?.extensions?.world || '';
+
+    const activeAvatar =
+      ctx.userAvatar ||
+      document.querySelector('#user_avatar_block .avatar-container.selected')?.getAttribute('data-avatar-id') ||
+      '';
+    const personaName = ctx.name1 || 'User';
+    const personaBook = ctx.powerUserSettings?.persona_descriptions?.[activeAvatar]?.lorebook || '';
+
+    const chatBook = ctx.chatMetadata?.world_info || '';
+
+    const globalBooks = Array.isArray(wi.selected_world_info)
+      ? [...wi.selected_world_info]
+      : wiSelect
+        ? Array.from(wiSelect.selectedOptions).map(o => o.textContent.trim()).filter(Boolean)
+        : [];
+
+    const buildOpts = selected =>
+      `<option value="">— None —</option>` +
+      allBooks.map(b => `<option value="${escapeHtml(b)}" ${b === selected ? 'selected' : ''}>${escapeHtml(b)}</option>`).join('');
+
+    const activeUniqueBooks = [...new Set([charBook, personaBook, chatBook, ...globalBooks].filter(Boolean))];
+
+    pop.innerHTML = `
+      <div class="td-pop-header">
+        <span class="td-pop-heading">Quick Lore</span>
+        <button type="button" class="td-btn" id="td-wi-open-native" style="padding:3px 8px;font-size:10.5px;">Full Editor</button>
+      </div>
+      <div class="td-pop-body" id="td-wi-body">
+        <div class="td-field-block" style="flex-shrink:0;">
+          <span class="td-field-label">Character: ${escapeHtml(charName)}</span>
+          <select class="td-select" id="td-wi-char">${buildOpts(charBook)}</select>
+        </div>
+
+        <div class="td-field-block" style="flex-shrink:0;">
+          <span class="td-field-label">Persona: ${escapeHtml(personaName)}</span>
+          <select class="td-select" id="td-wi-persona">${buildOpts(personaBook)}</select>
+        </div>
+
+        <div class="td-field-block" style="flex-shrink:0;">
+          <span class="td-field-label">This chat only</span>
+          <select class="td-select" id="td-wi-chat">${buildOpts(chatBook)}</select>
+        </div>
+
+        <div class="td-acc" id="td-wi-global-acc" style="flex-shrink:0;">
+          <button type="button" class="td-acc-head" id="td-wi-global-toggle">
+            <span class="td-acc-head-left">
+              <span class="td-acc-caret">▶</span>
+              <span>Global lorebooks</span>
+            </span>
+            <span class="td-pop-count">${globalBooks.length}</span>
+          </button>
+          <div class="td-acc-body" id="td-wi-global-list">
+            ${
+              allBooks.length === 0
+                ? `<div class="td-pop-empty">No lorebooks found.</div>`
+                : allBooks.map(b => `
+                    <div class="td-toggle-row">
+                      <span class="td-pop-title" style="font-size:12px;">${escapeHtml(b)}</span>
+                      <label class="td-switch">
+                        <input type="checkbox" class="td-global-cb" data-book="${escapeHtml(b)}" ${globalBooks.includes(b) ? 'checked' : ''}>
+                        <span class="td-slider"></span>
+                      </label>
+                    </div>
+                  `).join('')
+            }
+          </div>
+        </div>
+
+        <div class="td-pop-section" style="margin-top:6px;flex-shrink:0;">
+          <span>Entries</span>
+          <span class="td-pop-count">${activeUniqueBooks.length} active</span>
+        </div>
+
+        <div id="td-wi-entries-wrap" style="display:flex;flex-direction:column;gap:6px;flex-shrink:0;">
+          ${
+            activeUniqueBooks.length === 0
+              ? `<div class="td-pop-empty">No lorebooks currently attached.</div>`
+              : activeUniqueBooks.map(b => `
+                  <div class="td-acc td-book-acc" data-book="${escapeHtml(b)}" style="flex-shrink:0;">
+                    <button type="button" class="td-acc-head td-book-head">
+                      <span class="td-acc-head-left">
+                        <span class="td-acc-caret">▶</span>
+                        <span class="td-acc-name">${escapeHtml(b)}</span>
+                      </span>
+                    </button>
+                    <div class="td-acc-body td-book-entries"></div>
+                  </div>
+                `).join('')
+          }
+        </div>
+      </div>
+    `;
+
+    document.getElementById('td-wi-open-native').addEventListener('click', () => {
+      closePopover();
+      clickFirst(['#WI-SP-button .drawer-icon', '#WI-SP-button', '#world_info_button']);
+    });
+
+    document.getElementById('td-wi-char').addEventListener('change', async (e) => {
+      const val = e.target.value;
+      if (ctx.characterId !== undefined && typeof ctx.writeExtensionField === 'function') {
+        await ctx.writeExtensionField(ctx.characterId, 'world', val);
+      } else if (charObj?.data?.extensions) {
+        charObj.data.extensions.world = val;
+      }
+      renderLorebookPopover();
+    });
+
+    document.getElementById('td-wi-persona').addEventListener('change', (e) => {
+      const val = e.target.value;
+      if (activeAvatar && ctx.powerUserSettings?.persona_descriptions) {
+        if (!ctx.powerUserSettings.persona_descriptions[activeAvatar]) {
+          ctx.powerUserSettings.persona_descriptions[activeAvatar] = { description: '', position: 0 };
+        }
+        ctx.powerUserSettings.persona_descriptions[activeAvatar].lorebook = val;
+        ctx.saveSettingsDebounced?.();
+      }
+      renderLorebookPopover();
+    });
+
+    document.getElementById('td-wi-chat').addEventListener('change', async (e) => {
+      const val = e.target.value;
+      if (ctx.chatMetadata) {
+        if (val) ctx.chatMetadata.world_info = val;
+        else delete ctx.chatMetadata.world_info;
+        await ctx.saveMetadata?.();
+      }
+      renderLorebookPopover();
+    });
+
+    document.getElementById('td-wi-global-toggle').addEventListener('click', () => {
+      document.getElementById('td-wi-global-acc').classList.toggle('open');
+    });
+
+    pop.querySelectorAll('.td-global-cb').forEach(cb => {
+      cb.addEventListener('change', () => {
+        const bookName = cb.dataset.book;
+        const checked = cb.checked;
+        if (wiSelect) {
+          const opt = Array.from(wiSelect.options).find(o => o.textContent.trim() === bookName);
+          if (opt) {
+            opt.selected = checked;
+            jQuery(wiSelect).trigger('change');
+          }
+        }
+        setTimeout(() => renderLorebookPopover(), 80);
+      });
+    });
+
+    pop.querySelectorAll('.td-book-acc').forEach(acc => {
+      const head = acc.querySelector('.td-book-head');
+      const body = acc.querySelector('.td-book-entries');
+      const bookName = acc.dataset.book;
+
+      head.addEventListener('click', async () => {
+        const willOpen = !acc.classList.contains('open');
+        acc.classList.toggle('open', willOpen);
+        if (!willOpen || body.dataset.loaded === '1') return;
+
+        body.innerHTML = `<div class="td-pop-empty" style="padding:8px;">Loading entries...</div>`;
+        const data = await loadBookData(bookName);
+        if (!data || !data.entries) {
+          body.innerHTML = `<div class="td-pop-empty" style="padding:8px;">Could not load entries.</div>`;
+          return;
+        }
+
+        const entryList = Object.values(data.entries);
+        body.dataset.loaded = '1';
+
+        if (!entryList.length) {
+          body.innerHTML = `<div class="td-pop-empty" style="padding:8px;">Book has no entries.</div>`;
+          return;
+        }
+
+        body.innerHTML = entryList.map(entry => {
+          const title = entry.comment || (Array.isArray(entry.key) ? entry.key.join(', ') : '') || `Entry #${entry.uid}`;
+          const keys = Array.isArray(entry.key) ? entry.key.join(', ') : '';
+          return `
+            <div class="td-toggle-row" style="flex-direction:column;align-items:stretch;" data-uid="${entry.uid}">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                <div class="td-pop-text">
+                  <div class="td-pop-title" style="font-size:12px;">${escapeHtml(title)}</div>
+                  ${keys ? `<div class="td-pop-sub" style="font-size:10px;">${escapeHtml(keys)}</div>` : ''}
+                </div>
+                <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+                  <button type="button" class="td-btn td-edit-entry-btn" style="padding:2px 6px;font-size:10px;" title="Quick Edit">✎</button>
+                  <label class="td-switch">
+                    <input type="checkbox" class="td-entry-cb" ${!entry.disable ? 'checked' : ''}>
+                    <span class="td-slider"></span>
+                  </label>
+                </div>
+              </div>
+              <div class="td-entry-edit-box" style="display:none;">
+                <input type="text" class="td-pop-search td-edit-keys" style="padding:5px 7px;font-size:11px;" placeholder="Keywords (comma-separated)" value="${escapeHtml(keys)}">
+                <textarea class="td-edit-content">${escapeHtml(entry.content || '')}</textarea>
+                <div style="display:flex;justify-content:flex-end;gap:6px;">
+                  <button type="button" class="td-btn td-cancel-edit" style="padding:4px 8px;font-size:11px;">Cancel</button>
+                  <button type="button" class="td-btn done td-save-edit" style="padding:4px 9px;font-size:11px;">Save</button>
+                </div>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        body.querySelectorAll('.td-toggle-row').forEach(row => {
+          const uid = row.dataset.uid;
+          const entryObj = data.entries[uid] || Object.values(data.entries).find(e => String(e.uid) === String(uid));
+          if (!entryObj) return;
+
+          row.querySelector('.td-entry-cb').addEventListener('change', async (e) => {
+            entryObj.disable = !e.target.checked;
+            await saveBookData(bookName, data);
+          });
+
+          const editBox = row.querySelector('.td-entry-edit-box');
+          row.querySelector('.td-edit-entry-btn').addEventListener('click', () => {
+            editBox.style.display = editBox.style.display === 'none' ? 'flex' : 'none';
+          });
+          row.querySelector('.td-cancel-edit').addEventListener('click', () => {
+            editBox.style.display = 'none';
+          });
+          row.querySelector('.td-save-edit').addEventListener('click', async (e) => {
+            const btn = e.target;
+            btn.textContent = 'Saving...';
+            entryObj.key = row.querySelector('.td-edit-keys').value.split(',').map(k => k.trim()).filter(Boolean);
+            entryObj.content = row.querySelector('.td-edit-content').value;
+            await saveBookData(bookName, data);
+            btn.textContent = 'Saved!';
+            setTimeout(() => {
+              btn.textContent = 'Save';
+              editBox.style.display = 'none';
+            }, 600);
+          });
+        });
+      });
+    });
+  }
+
+  // === 5. Preset & Prompt Manager Popover ===
+  function renderPresetPopover() {
+    const pop = document.getElementById('td-popover');
+
+    const presetSel = document.getElementById('settings_preset_openai');
+    const presetOpts = presetSel
+      ? Array.from(presetSel.options).map(o => ({ value: o.value, label: o.textContent.trim(), selected: o.selected }))
+      : [];
+
+    const tempEl = document.getElementById('temp_openai');
+    const ctxEl = document.getElementById('openai_max_context');
+    const respEl = document.getElementById('openai_max_tokens');
+
+    const curTemp = tempEl ? parseFloat(tempEl.value) : 1.0;
+    const curCtx = ctxEl ? parseInt(ctxEl.value, 10) : 32768;
+    const curResp = respEl ? parseInt(respEl.value, 10) : 2048;
+
+    pop.innerHTML = `
+      <div class="td-pop-header">
+        <span class="td-pop-heading">Quick Preset</span>
+        <button type="button" class="td-btn" id="td-pre-open-native" style="padding:3px 8px;font-size:10.5px;">Full Settings</button>
+      </div>
+      <div class="td-pop-body" id="td-pre-body">
+        ${
+          presetOpts.length
+            ? `<div class="td-field-block" style="flex-shrink:0;">
+                 <span class="td-field-label">Active Preset</span>
+                 <select class="td-select" id="td-pre-select">
+                   ${presetOpts.map(o => `<option value="${escapeHtml(o.value)}" ${o.selected ? 'selected' : ''}>${escapeHtml(o.label)}</option>`).join('')}
+                 </select>
+               </div>`
+            : ''
+        }
+
+        <div class="td-field-block" style="flex-shrink:0;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span class="td-field-label">Temperature</span>
+            <span id="td-temp-val" style="font-size:12px;font-weight:600;color:#f8fafc;">${curTemp.toFixed(2)}</span>
+          </div>
+          <div class="td-range-row">
+            <input type="range" id="td-pre-temp" min="0" max="2" step="0.05" value="${curTemp}">
+          </div>
+        </div>
+
+        <div class="td-param-grid" style="flex-shrink:0;">
+          <div class="td-field-block">
+            <span class="td-field-label">Context Size</span>
+            <input type="number" step="1000" min="1024" class="td-num-input" id="td-pre-ctx" value="${curCtx}">
+          </div>
+          <div class="td-field-block">
+            <span class="td-field-label">Max Response</span>
+            <input type="number" step="100" min="64" class="td-num-input" id="td-pre-resp" value="${curResp}">
+          </div>
+        </div>
+
+        <div class="td-pop-section" style="margin-top:4px;flex-shrink:0;">
+          <span>Prompt Toggles</span>
+          <span class="td-pop-count" id="td-pm-count">0</span>
+        </div>
+
+        <input type="text" class="td-pop-search" id="td-pm-search" placeholder="Filter prompts..." style="padding:6px 9px;font-size:12px;flex-shrink:0;">
+        <div id="td-pm-list" style="display:flex;flex-direction:column;gap:5px;flex-shrink:0;"></div>
+      </div>
+    `;
+
+    document.getElementById('td-pre-open-native').addEventListener('click', () => {
+      closePopover();
+      clickFirst(['#ai-config-button .drawer-icon', '#leftNavDrawerIcon', '#ai-config-button']);
+    });
+
+    const syncNativeInput = (nativeEl, val) => {
+      if (!nativeEl) return;
+      nativeEl.value = val;
+      nativeEl.dispatchEvent(new Event('input', { bubbles: true }));
+      nativeEl.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+
+    document.getElementById('td-pre-select')?.addEventListener('change', (e) => {
+      if (presetSel) {
+        jQuery(presetSel).val(e.target.value).trigger('change');
+        setTimeout(() => renderPresetPopover(), 250);
+      }
+    });
+
+    document.getElementById('td-pre-temp').addEventListener('input', (e) => {
+      const v = parseFloat(e.target.value);
+      document.getElementById('td-temp-val').textContent = v.toFixed(2);
+      syncNativeInput(tempEl, v);
+      const tempNum = document.getElementById('temp_counter_openai');
+      if (tempNum) syncNativeInput(tempNum, v);
+    });
+
+    document.getElementById('td-pre-ctx').addEventListener('change', (e) => {
+      syncNativeInput(ctxEl, parseInt(e.target.value, 10) || curCtx);
+    });
+
+    document.getElementById('td-pre-resp').addEventListener('change', (e) => {
+      syncNativeInput(respEl, parseInt(e.target.value, 10) || curResp);
+    });
+
+    const drawPrompts = (q = '') => {
+      const listEl = document.getElementById('td-pm-list');
+      const countEl = document.getElementById('td-pm-count');
+      if (!listEl) return;
+
+      const items = Array.from(document.querySelectorAll('#completion_prompt_manager_list li.completion_prompt_manager_prompt'));
+      const query = q.trim().toLowerCase();
+
+      const parsed = items.map(li => {
+        const nameEl = li.querySelector('.completion_prompt_manager_prompt_name a, .completion_prompt_manager_prompt_name');
+        const toggleBtn = li.querySelector('.prompt-manager-toggle-action');
+        const name = (nameEl?.textContent || '').trim();
+        const isDisabled = li.classList.contains('completion_prompt_manager_prompt_disabled');
+        return { name, toggleBtn, isDisabled, hasToggle: Boolean(toggleBtn) };
+      }).filter(p => p.name && p.hasToggle && (!query || p.name.toLowerCase().includes(query)));
+
+      if (countEl) countEl.textContent = String(parsed.length);
+
+      if (!parsed.length) {
+        listEl.innerHTML = `<div class="td-pop-empty" style="padding:10px;">No toggleable prompts found.</div>`;
+        return;
+      }
+
+      listEl.innerHTML = '';
+      parsed.forEach(p => {
+        const row = document.createElement('div');
+        row.className = 'td-toggle-row';
+        row.innerHTML = `
+          <span class="td-pop-title" style="font-size:12px;">${escapeHtml(p.name)}</span>
+          <label class="td-switch">
+            <input type="checkbox" ${!p.isDisabled ? 'checked' : ''}>
+            <span class="td-slider"></span>
+          </label>
+        `;
+        row.querySelector('input').addEventListener('change', () => {
+          p.toggleBtn.click();
+        });
+        listEl.appendChild(row);
+      });
+    };
+
+    document.getElementById('td-pm-search').addEventListener('input', e => drawPrompts(e.target.value));
+    drawPrompts('');
+  }
+
+  // === 6. Chat Summary Popover ===
+  function renderSummaryPopover() {
+    const pop = document.getElementById('td-popover');
+    const ctx = getCtx();
+    const cfg = getConfig();
+    const st = getChatSummaryState();
+    const totalMsgs = (ctx.chat || []).length;
+
+    const defaultFrom = Math.min(totalMsgs || 1, Math.max(1, (st.lastIdx ?? -1) + 2));
+    const defaultTo = Math.max(1, totalMsgs);
+    const unsummarized = getUnsummarizedCount();
+
+    pop.innerHTML = `
+      <div class="td-pop-header">
+        <span class="td-pop-heading">Chat Summary</span>
+        <span class="td-pop-count">${unsummarized} unsummarized / ${totalMsgs} total</span>
+      </div>
+      <div class="td-pop-body" id="td-sum-body">
+        <div class="td-param-grid" style="flex-shrink:0;">
+          <div class="td-field-block">
+            <span class="td-field-label">From Msg #</span>
+            <input type="number" min="1" max="${defaultTo}" class="td-num-input" id="td-sum-from" value="${defaultFrom}">
+          </div>
+          <div class="td-field-block">
+            <span class="td-field-label">To Msg #</span>
+            <input type="number" min="1" max="${defaultTo}" class="td-num-input" id="td-sum-to" value="${defaultTo}">
+          </div>
+        </div>
+
+        <div class="td-chip-row" style="flex-shrink:0;">
+          <button type="button" class="td-chip" id="td-sum-q-since">Since Last (#${defaultFrom}–${defaultTo})</button>
+          <button type="button" class="td-chip" id="td-sum-q-last10">Last 10</button>
+          <button type="button" class="td-chip" id="td-sum-q-all">All (1–${defaultTo})</button>
+        </div>
+
+        <div class="td-acc" id="td-sum-prompt-acc" style="flex-shrink:0;overflow:visible;">
+          <button type="button" class="td-acc-head" id="td-sum-prompt-toggle">
+            <span class="td-acc-head-left">
+              <span class="td-acc-caret" id="td-sum-prompt-caret">▶</span>
+              <span>Custom Summary Prompt</span>
+            </span>
+          </button>
+          <div id="td-sum-prompt-box" style="display:none;flex-direction:column;gap:6px;padding:6px 8px 8px 8px;border-top:1px solid rgba(255,255,255,0.06);">
+            <textarea class="td-summary-area" id="td-sum-prompt-input" style="min-height:86px;" placeholder="Enter your custom summarization instructions...">${escapeHtml(cfg.summaryInstruction)}</textarea>
+            <div style="display:flex;justify-content:space-between;gap:6px;">
+              <button type="button" class="td-btn" id="td-sum-prompt-reset">Reset Default</button>
+              <button type="button" class="td-btn done" id="td-sum-prompt-save">Save Prompt</button>
+            </div>
+          </div>
+        </div>
+
+        <div style="display:flex;gap:6px;flex-shrink:0;">
+          <button type="button" class="td-btn done" id="td-sum-gen-append" style="flex:1;">✦ Summarize & Append</button>
+          <button type="button" class="td-btn" id="td-sum-gen-replace">Replace</button>
+        </div>
+
+        <div class="td-field-block" style="flex-shrink:0;">
+          <span class="td-field-label">Saved Summary (editable)</span>
+          <textarea class="td-summary-area" id="td-sum-text" placeholder="Your chat summary will appear here...">${escapeHtml(st.text || '')}</textarea>
+        </div>
+
+        <div class="td-param-grid" style="flex-shrink:0;">
+          <div class="td-field-block">
+            <span class="td-field-label">Auto-Inject into Prompt</span>
+            <select class="td-select" id="td-sum-inject">
+              <option value="top" ${st.injectMode === 'top' ? 'selected' : ''}>System (Cache-friendly)</option>
+              <option value="in_chat" ${st.injectMode === 'in_chat' ? 'selected' : ''}>In-Chat (Depth 4)</option>
+              <option value="off" ${st.injectMode === 'off' ? 'selected' : ''}>Off (Notes Only)</option>
+            </select>
+          </div>
+          <div class="td-field-block">
+            <span class="td-field-label">Remind Every (0 = off)</span>
+            <input type="number" min="0" step="5" class="td-num-input" id="td-sum-remind" value="${cfg.summaryRemindEvery}">
+          </div>
+        </div>
+
+        <div style="display:flex;justify-content:space-between;gap:6px;margin-top:2px;flex-shrink:0;">
+          <button type="button" class="td-btn" id="td-sum-copy">Copy</button>
+          <button type="button" class="td-btn" id="td-sum-save">Save Changes</button>
+        </div>
+      </div>
+    `;
+
+    const fromEl = document.getElementById('td-sum-from');
+    const toEl = document.getElementById('td-sum-to');
+    const textEl = document.getElementById('td-sum-text');
+    const promptInput = document.getElementById('td-sum-prompt-input');
+    const promptBox = document.getElementById('td-sum-prompt-box');
+    const promptCaret = document.getElementById('td-sum-prompt-caret');
+
+    document.getElementById('td-sum-prompt-toggle').addEventListener('click', () => {
+      const isOpen = promptBox.style.display === 'flex';
+      promptBox.style.display = isOpen ? 'none' : 'flex';
+      promptCaret.style.transform = isOpen ? '' : 'rotate(90deg)';
+    });
+
+    document.getElementById('td-sum-prompt-save').addEventListener('click', () => {
+      const val = promptInput.value.trim() || DEFAULT_SUM_INSTRUCTION;
+      const curr = getConfig();
+      curr.summaryInstruction = val;
+      saveConfig(curr);
+      notify('Custom summary prompt saved.', 'Chat Summary', 'success');
+    });
+
+    document.getElementById('td-sum-prompt-reset').addEventListener('click', () => {
+      promptInput.value = DEFAULT_SUM_INSTRUCTION;
+      const curr = getConfig();
+      curr.summaryInstruction = DEFAULT_SUM_INSTRUCTION;
+      saveConfig(curr);
+      notify('Summary prompt reset to default.', 'Chat Summary', 'info');
+    });
+
+    document.getElementById('td-sum-q-since').addEventListener('click', () => {
+      fromEl.value = defaultFrom;
+      toEl.value = defaultTo;
+    });
+    document.getElementById('td-sum-q-last10').addEventListener('click', () => {
+      fromEl.value = Math.max(1, defaultTo - 9);
+      toEl.value = defaultTo;
+    });
+    document.getElementById('td-sum-q-all').addEventListener('click', () => {
+      fromEl.value = 1;
+      toEl.value = defaultTo;
+    });
+
+    const runSummary = async (mode) => {
+      const chat = getCtx().chat || [];
+      if (!chat.length) {
+        notify('Chat is empty.', 'Summary', 'warning');
+        return;
+      }
+
+      const activeInstruction = promptInput.value.trim() || DEFAULT_SUM_INSTRUCTION;
+      const currCfg = getConfig();
+      if (currCfg.summaryInstruction !== activeInstruction) {
+        currCfg.summaryInstruction = activeInstruction;
+        saveConfig(currCfg);
+      }
+
+      const f = Math.max(1, Math.min(chat.length, parseInt(fromEl.value, 10) || 1));
+      const t = Math.max(f, Math.min(chat.length, parseInt(toEl.value, 10) || chat.length));
+      const slice = chat.slice(f - 1, t);
+
+      const transcript = slice
+        .map((m, i) => `[#${f + i}] ${m.name || (m.is_user ? 'User' : 'Character')}: ${(m.mes || '').trim()}`)
+        .join('\n\n');
+
+      const btnAppend = document.getElementById('td-sum-gen-append');
+      const btnReplace = document.getElementById('td-sum-gen-replace');
+      btnAppend.disabled = true;
+      btnReplace.disabled = true;
+      btnAppend.textContent = 'Summarizing...';
+
+      try {
+        const prompt = `${activeInstruction}\n\n---\nEXCERPT (Messages #${f} to #${t}):\n${transcript}`;
+        let result = '';
+
+        if (typeof ctx.generateRaw === 'function') {
+          const out = await ctx.generateRaw({ prompt });
+          result = typeof out === 'string' ? out : out?.text || '';
+        } else if (typeof ctx.generateQuietPrompt === 'function') {
+          result = await ctx.generateQuietPrompt(prompt, false, false);
+        } else {
+          throw new Error('No generation API available in this ST version.');
+        }
+
+        result = String(result || '').trim();
+        if (!result) throw new Error('Model returned an empty summary.');
+
+        const header = `[Messages #${f}–#${t}]`;
+        const prev = textEl.value.trim();
+        const combined =
+          mode === 'append' && prev
+            ? `${prev}\n\n${header}\n${result}`
+            : `${header}\n${result}`;
+
+        textEl.value = combined;
+        await saveChatSummaryState({ text: combined, lastIdx: Math.max(st.lastIdx ?? -1, t - 1) });
+        notify(`Summarized messages #${f}–#${t}.`, 'Chat Summary', 'success');
+        renderSummaryPopover();
+      } catch (err) {
+        notify(err.message || 'Failed to generate summary.', 'Summary Error', 'error');
+        btnAppend.disabled = false;
+        btnReplace.disabled = false;
+        btnAppend.textContent = '✦ Summarize & Append';
+      }
+    };
+
+    document.getElementById('td-sum-gen-append').addEventListener('click', () => runSummary('append'));
+    document.getElementById('td-sum-gen-replace').addEventListener('click', () => runSummary('replace'));
+
+    document.getElementById('td-sum-inject').addEventListener('change', async (e) => {
+      await saveChatSummaryState({ injectMode: e.target.value, text: textEl.value });
+      notify(`Summary injection set to: ${e.target.options[e.target.selectedIndex].text}`, 'Chat Summary', 'info');
+    });
+
+    document.getElementById('td-sum-remind').addEventListener('change', (e) => {
+      const val = Math.max(0, parseInt(e.target.value, 10) || 0);
+      const curr = getConfig();
+      curr.summaryRemindEvery = val;
+      saveConfig(curr);
+      updateSummaryBadge(false);
+    });
+
+    document.getElementById('td-sum-save').addEventListener('click', async () => {
+      await saveChatSummaryState({ text: textEl.value });
+      notify('Summary saved.', 'Chat Summary', 'success');
+    });
+
+    document.getElementById('td-sum-copy').addEventListener('click', () => {
+      navigator.clipboard?.writeText(textEl.value || '');
+      notify('Summary copied to clipboard.', 'Chat Summary', 'info');
+    });
+  }
+
+  // === 7. Chat Options & Tools Popover ===
+  function renderToolsPopover() {
+    const pop = document.getElementById('td-popover');
+    const cfg = getConfig();
+
+    pop.innerHTML = `
+      <div class="td-pop-header">
+        <span class="td-pop-heading">Chat Options</span>
+      </div>
+      <div class="td-pop-body" id="td-tools-body">
+        <div class="td-pop-grid" style="flex-shrink:0;">
+          <button type="button" class="td-pop-mini-btn" id="td-opt-an"><i class="fa-solid fa-note-sticky"></i> Author's Note</button>
+          <button type="button" class="td-pop-mini-btn" id="td-opt-chats"><i class="fa-solid fa-clock-rotate-left"></i> Manage Chats</button>
+          <button type="button" class="td-pop-mini-btn" id="td-opt-new"><i class="fa-solid fa-plus"></i> New Chat</button>
+          <button type="button" class="td-pop-mini-btn" id="td-opt-del"><i class="fa-solid fa-trash-can"></i> Delete Mode</button>
+        </div>
+
+        <button type="button" class="td-pop-mini-btn" id="td-opt-nav" style="width:100%;flex-shrink:0;">
+          <i class="fa-solid fa-list-ul"></i> Message Navigator & Search
+        </button>
+
+        <div class="td-toggle-row" style="flex-shrink:0;">
+          <div class="td-pop-text">
+            <div class="td-pop-title" style="font-size:12px;">Auto-Close Markdown</div>
+            <div class="td-pop-sub" style="font-size:10.5px;">Auto-pair "", **, (), [], \`\`</div>
+          </div>
+          <label class="td-switch">
+            <input type="checkbox" class="td-autoclose-cb" ${cfg.autocloseEnabled ? 'checked' : ''}>
+            <span class="td-slider"></span>
+          </label>
+        </div>
+
+        <button type="button" class="td-pop-mini-btn" id="td-opt-customize" style="width:100%;flex-shrink:0;">
+          <i class="fa-solid fa-sliders"></i> Customize TypeDeck Icons
+        </button>
+      </div>
+    `;
+
+    document.getElementById('td-opt-an').addEventListener('click', () => {
+      closePopover();
+      clickFirst(['#option_toggle_AN', '#authors_note_button']);
+    });
+    document.getElementById('td-opt-chats').addEventListener('click', () => {
+      closePopover();
+      clickFirst(['#option_select_chat']);
+    });
+    document.getElementById('td-opt-new').addEventListener('click', () => {
+      closePopover();
+      clickFirst(['#option_start_new_chat']);
+    });
+    document.getElementById('td-opt-del').addEventListener('click', () => {
+      closePopover();
+      clickFirst(['#option_delete_mes']);
+    });
+    document.getElementById('td-opt-nav').addEventListener('click', () => {
+      openMessageNavigator();
+    });
+    document.getElementById('td-opt-customize').addEventListener('click', () => {
+      openCustomizeModal();
+    });
+
+    pop.querySelector('.td-autoclose-cb').addEventListener('change', (e) => {
+      const curr = getConfig();
+      curr.autocloseEnabled = e.target.checked;
+      saveConfig(curr);
+      syncAutocloseToggles();
+    });
+  }
+
+  // === Dock Icon Catalog ===
+  const ICON_CATALOG = [
+    {
+      id: 'home',
+      name: 'Home',
+      desc: 'Close current chat and return to the home screen',
+      icon: 'fa-solid fa-house',
+      enabledByDefault: true,
+      action: () => {
+        closePopover();
+        runSlash('/closechat', '#option_close_chat');
+      },
+    },
+    {
+      id: 'regenerate',
+      name: 'Regenerate',
+      desc: 'Regenerate the last assistant reply',
+      icon: 'fa-solid fa-rotate-right',
+      enabledByDefault: true,
+      action: () => runSlash('/regen', '#option_regenerate'),
+    },
+    {
+      id: 'continue',
+      name: 'Continue',
+      desc: 'Continue the last assistant reply',
+      icon: 'fa-solid fa-arrow-turn-down',
+      enabledByDefault: true,
+      action: () => runSlash('/continue', '#option_continue'),
+    },
+    {
+      id: 'impersonate',
+      name: 'Impersonate',
+      desc: 'Generate a user draft for your persona',
+      icon: 'fa-regular fa-comment-dots',
+      enabledByDefault: false,
+      action: () => runSlash('/impersonate', '#option_impersonate'),
+    },
+    {
+      id: 'character',
+      name: 'Characters',
+      desc: 'Quick-switch characters with search & avatars',
+      icon: 'fa-solid fa-users',
+      enabledByDefault: true,
+      action: () => togglePopover('character'),
+    },
+    {
+      id: 'persona',
+      name: 'Persona',
+      desc: 'Quick-switch personas with search & avatars',
+      icon: 'fa-regular fa-circle-user',
+      enabledByDefault: true,
+      action: () => togglePopover('persona'),
+    },
+    {
+      id: 'connections',
+      name: 'Connections',
+      desc: 'Quick-switch Connection Manager profiles',
+      icon: 'fa-solid fa-link',
+      enabledByDefault: true,
+      action: () => togglePopover('connections'),
+    },
+    {
+      id: 'worldinfo',
+      name: 'Lorebooks',
+      desc: 'Quick Lore: char, persona, chat, global & entry toggles',
+      icon: 'fa-solid fa-layer-group',
+      enabledByDefault: true,
+      action: () => togglePopover('worldinfo'),
+    },
+    {
+      id: 'presets',
+      name: 'Prompt & Preset',
+      desc: 'Quick preset, temp, context & prompt toggles',
+      icon: 'fa-solid fa-sliders',
+      enabledByDefault: true,
+      action: () => togglePopover('presets'),
+    },
+    {
+      id: 'summary',
+      name: 'Chat Summary',
+      desc: 'Summarize message ranges with custom prompt & reminders',
+      icon: 'fa-solid fa-scroll',
+      enabledByDefault: true,
+      action: () => togglePopover('summary'),
+    },
+    {
+      id: 'navigator',
+      name: 'Message Navigator',
+      desc: 'Browse, search & jump to any message in the current chat',
+      icon: 'fa-solid fa-list-ul',
+      enabledByDefault: true,
+      action: () => openMessageNavigator(),
+    },
+    {
+      id: 'tools',
+      name: 'Chat Options',
+      desc: 'Author’s Note, Manage Chats, Auto-Close & Dock Settings',
+      icon: 'fa-solid fa-wrench',
+      enabledByDefault: true,
+      action: () => togglePopover('tools'),
+    },
+    {
+      id: 'jump_top',
+      name: 'Jump to Top',
+      desc: 'Scroll immediately to the first message',
+      icon: 'fa-solid fa-angles-up',
+      enabledByDefault: true,
+      action: () => {
+        const chat = document.getElementById('chat');
+        if (chat) chat.scrollTo({ top: 0, behavior: 'smooth' });
+      },
+    },
+    {
+      id: 'scroll_bottom',
+      name: 'Jump to Bottom',
+      desc: 'Scroll immediately to the latest message',
+      icon: 'fa-solid fa-angles-down',
+      enabledByDefault: true,
+      action: () => {
+        const chat = document.getElementById('chat');
+        if (chat) chat.scrollTo({ top: chat.scrollHeight, behavior: 'smooth' });
+      },
+    },
+  ];
+
+  function renderDock() {
+    const container = document.getElementById('td-dock-icons');
+    if (!container) return;
+
+    const cfg = getConfig();
+    const byId = Object.fromEntries(ICON_CATALOG.map(i => [i.id, i]));
+    container.innerHTML = '';
+
+    for (const id of cfg.order) {
+      const item = byId[id];
+      if (!item || !cfg.enabled[id]) continue;
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `td-icon-btn ${activePopover === id ? 'active' : ''}`;
+      btn.dataset.id = id;
+      btn.title = item.name;
+      btn.innerHTML = `<i class="${item.icon}"></i>`;
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        item.action();
+      });
+      container.appendChild(btn);
+    }
+
+    updateSummaryBadge(false);
+  }
+
+  function renderModalList(filterText = '') {
+    const listEl = document.getElementById('td-list');
+    if (!listEl) return;
+
+    const cfg = getConfig();
+    const byId = Object.fromEntries(ICON_CATALOG.map(i => [i.id, i]));
+    const q = filterText.trim().toLowerCase();
+    listEl.innerHTML = '';
+
+    cfg.order.forEach((id, index) => {
+      const item = byId[id];
+      if (!item) return;
+      if (q && !item.name.toLowerCase().includes(q) && !item.desc.toLowerCase().includes(q)) return;
+
+      const row = document.createElement('div');
+      row.className = 'td-item';
+      row.innerHTML = `
+        <div class="td-order-btns">
+          <button type="button" class="td-move-btn td-up" title="Move up">▲</button>
+          <button type="button" class="td-move-btn td-down" title="Move down">▼</button>
+        </div>
+        <div class="td-item-icon"><i class="${item.icon}"></i></div>
+        <div class="td-item-info">
+          <div class="td-item-name">${item.name}</div>
+          <div class="td-item-desc">${item.desc}</div>
+        </div>
+        <label class="td-switch">
+          <input type="checkbox" ${cfg.enabled[id] ? 'checked' : ''}>
+          <span class="td-slider"></span>
+        </label>
+      `;
+
+      row.querySelector('.td-up').addEventListener('click', () => {
+        if (index === 0) return;
+        [cfg.order[index - 1], cfg.order[index]] = [cfg.order[index], cfg.order[index - 1]];
+        saveConfig(cfg);
+        renderDock();
+        renderModalList(document.getElementById('td-search')?.value || '');
+      });
+
+      row.querySelector('.td-down').addEventListener('click', () => {
+        if (index === cfg.order.length - 1) return;
+        [cfg.order[index + 1], cfg.order[index]] = [cfg.order[index], cfg.order[index + 1]];
+        saveConfig(cfg);
+        renderDock();
+        renderModalList(document.getElementById('td-search')?.value || '');
+      });
+
+      row.querySelector('input[type="checkbox"]').addEventListener('change', (e) => {
+        cfg.enabled[id] = e.target.checked;
+        saveConfig(cfg);
+        renderDock();
+      });
+
+      listEl.appendChild(row);
+    });
+  }
+
+  // Register inside SillyTavern's native Extensions Settings panel
+  function mountExtensionSettings() {
+    if (document.getElementById('td-ext-settings')) return;
+    const host = document.getElementById('extensions_settings2') || document.getElementById('extensions_settings');
+    if (!host) return;
+
+    const cfg = getConfig();
+    const panel = document.createElement('div');
+    panel.id = 'td-ext-settings';
+    panel.className = 'inline-drawer';
+    panel.innerHTML = `
+      <div class="inline-drawer-toggle inline-drawer-header">
+        <b>TypeDeck</b>
+        <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
+      </div>
+      <div class="inline-drawer-content" style="padding: 8px 4px; display: flex; flex-direction: column; gap: 8px;">
+        <label class="checkbox_label" style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+          <input type="checkbox" class="td-autoclose-cb" ${cfg.autocloseEnabled ? 'checked' : ''}>
+          <span>Auto-Close Markdown ("", **, (), [], \`\`)</span>
+        </label>
+        <button type="button" class="menu_button" id="td-ext-open-modal" style="width:100%;justify-content:center;">
+          <i class="fa-solid fa-sliders"></i>&nbsp; Customize TypeDeck Icons
+        </button>
+      </div>
+    `;
+    host.appendChild(panel);
+
+    panel.querySelector('.td-autoclose-cb')?.addEventListener('change', (e) => {
+      const curr = getConfig();
+      curr.autocloseEnabled = e.target.checked;
+      saveConfig(curr);
+      syncAutocloseToggles();
+    });
+
+    document.getElementById('td-ext-open-modal')?.addEventListener('click', () => {
+      openCustomizeModal();
+    });
+  }
+
+  function mountUI() {
+    if (document.getElementById('td-container')) return;
+
+    const sendForm = document.getElementById('send_form');
+    if (!sendForm) return;
+
+    document.body.classList.add('td-active');
+
+    const container = document.createElement('div');
+    container.id = 'td-container';
+    container.innerHTML = `
+      <div id="td-popover"></div>
+      <div id="td-dock">
+        <div id="td-dock-icons"></div>
+      </div>
+    `;
+    sendForm.parentNode.insertBefore(container, sendForm);
+
+    // Customize Modal
+    const backdrop = document.createElement('div');
+    backdrop.id = 'td-modal-backdrop';
+    backdrop.innerHTML = `
+      <div id="td-modal">
+        <div class="td-m-header">
+          <div>
+            <div class="td-m-title">Customize TypeDeck</div>
+            <div class="td-m-sub">Reorder or toggle dock icons. Changes apply immediately.</div>
+          </div>
+          <button type="button" class="td-btn" id="td-x-btn" style="padding:4px 8px;">✕</button>
+        </div>
+
+        <div class="td-m-search-wrap">
+          <input type="text" id="td-search" placeholder="Search icons...">
+        </div>
+
+        <div id="td-list"></div>
+
+        <div class="td-m-footer">
+          <button type="button" class="td-btn" id="td-reset-btn">↺ Reset icons</button>
+          <button type="button" class="td-btn done" id="td-done-btn">Done</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(backdrop);
+
+    // Message Navigator Modal
+    const navBackdrop = document.createElement('div');
+    navBackdrop.id = 'td-nav-backdrop';
+    navBackdrop.innerHTML = `
+      <div id="td-nav-modal" role="dialog" aria-label="Message navigator">
+        <div class="td-nav-header">
+          <div>
+            <div class="td-nav-title">Message navigator</div>
+            <div class="td-nav-sub">0 of 0</div>
+          </div>
+          <button type="button" class="td-nav-btn td-nav-close" aria-label="Close">✕</button>
+        </div>
+        <div class="td-nav-search-wrap">
+          <input type="search" class="td-nav-search" placeholder="Search text, name, or #id..." autocomplete="off">
+        </div>
+        <div class="td-nav-list"></div>
+        <div class="td-nav-footer">
+          <div class="td-nav-controls">
+            <button type="button" class="td-nav-btn" data-act="first" title="First page">|&lt;</button>
+            <button type="button" class="td-nav-btn" data-act="prev" title="Previous page">&lt;</button>
+          </div>
+          <span class="td-nav-page">0 of 0</span>
+          <div class="td-nav-controls">
+            <button type="button" class="td-nav-btn" data-act="next" title="Next page">&gt;</button>
+            <button type="button" class="td-nav-btn" data-act="last" title="Last page">&gt;|</button>
+          </div>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(navBackdrop);
+
+    const closeModal = () => backdrop.classList.remove('open');
+
+    document.getElementById('td-x-btn').addEventListener('click', closeModal);
+    document.getElementById('td-done-btn').addEventListener('click', closeModal);
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) closeModal();
+    });
+
+    navBackdrop.addEventListener('click', (e) => {
+      if (e.target === navBackdrop) closeMessageNavigator();
+    });
+    navBackdrop.querySelector('.td-nav-close').addEventListener('click', closeMessageNavigator);
+    navBackdrop.querySelector('.td-nav-search').addEventListener('input', (e) => {
+      navQuery = e.target.value;
+      navPage = 1;
+      renderNavigatorList();
+    });
+    navBackdrop.querySelector('[data-act="first"]').addEventListener('click', () => {
+      navPage = 1;
+      renderNavigatorList();
+    });
+    navBackdrop.querySelector('[data-act="prev"]').addEventListener('click', () => {
+      navPage--;
+      renderNavigatorList();
+    });
+    navBackdrop.querySelector('[data-act="next"]').addEventListener('click', () => {
+      navPage++;
+      renderNavigatorList();
+    });
+    navBackdrop.querySelector('[data-act="last"]').addEventListener('click', () => {
+      const total = getNavFilteredMessages().length;
+      navPage = Math.max(1, Math.ceil(total / NAV_PAGE_SIZE));
+      renderNavigatorList();
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        closeMessageNavigator();
+        closeModal();
+        closePopover();
+      }
+    });
+
+    document.addEventListener('click', (e) => {
+      if (!activePopover) return;
+      if (document.contains(e.target) && !container.contains(e.target)) {
+        closePopover();
+      }
+    });
+
+    document.getElementById('td-search').addEventListener('input', (e) => {
+      renderModalList(e.target.value);
+    });
+
+    document.getElementById('td-reset-btn').addEventListener('click', () => {
+      const fresh = getDefaultConfig();
+      saveConfig(fresh);
+      renderDock();
+      syncAutocloseToggles();
+      renderModalList(document.getElementById('td-search')?.value || '');
+    });
+
+    renderDock();
+    mountExtensionSettings();
+    bindAutoclose();
+    syncSummaryInjection();
+
+    const ctx = getCtx();
+    const events = ctx.eventTypes || ctx.event_types;
+    if (ctx.eventSource && events) {
+      ctx.eventSource.on(events.CHAT_CHANGED, () => {
+        syncSummaryInjection();
+        updateSummaryBadge(false);
+        closeMessageNavigator();
+      });
+      ctx.eventSource.on(events.MESSAGE_RECEIVED, () => {
+        updateSummaryBadge(true);
+      });
+      ctx.eventSource.on(events.MESSAGE_DELETED, () => {
+        updateSummaryBadge(false);
+      });
+    }
+  }
+
+  jQuery(() => {
+    setTimeout(mountUI, 700);
+  });
+})();
