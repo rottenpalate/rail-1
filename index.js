@@ -3599,6 +3599,10 @@
         <button type="button" class="td-pop-mini-btn" id="td-opt-customize" style="width:100%;flex-shrink:0;">
           <i class="fa-solid fa-sliders"></i> Customize TypeDeck Icons
         </button>
+
+        <div style="text-align:center;margin-top:2px;font-size:10.5px;color:var(--td-muted);flex-shrink:0;">
+          TypeDeck · <a href="https://github.com/rottenpalate/rail-1" target="_blank" rel="noopener noreferrer" style="color:var(--td-accent);text-decoration:none;font-weight:600;">by rottenpalate ↗</a>
+        </div>
       </div>
     `;
 
@@ -3899,6 +3903,9 @@
         <button type="button" class="menu_button" id="td-ext-open-modal" style="width:100%;justify-content:center;">
           <i class="fa-solid fa-sliders"></i>&nbsp; Customize TypeDeck Icons
         </button>
+        <div style="text-align:center;font-size:11px;opacity:0.75;margin-top:2px;">
+          Made by <a href="https://github.com/rottenpalate/rail-1" target="_blank" rel="noopener noreferrer" style="color:var(--SmartThemeQuoteColor, #e7e2d8);text-decoration:none;font-weight:600;">rottenpalate ↗</a>
+        </div>
       </div>
     `;
     host.appendChild(panel);
