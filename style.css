@@ -1135,17 +1135,28 @@ body.td-active #send_textarea {
 }
 
 .td-block-row {
+  width: 100%;
+  text-align: left;
+  border: none;
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 6px;
+  padding: 5px 6px;
   border-radius: 6px;
   font-size: 11px;
+  color: var(--td-text);
   background: var(--td-glass-card);
   border-left: 2px solid transparent;
   min-width: 0;
   max-width: 100%;
   box-sizing: border-box;
+  cursor: pointer;
+  transition: background 0.14s ease;
+}
+
+.td-block-row:hover,
+.td-block-row:active {
+  background: var(--td-glass-hover);
 }
 
 .td-block-row.ok {
@@ -1154,7 +1165,7 @@ body.td-active #send_textarea {
 
 .td-block-row.break {
   border-left-color: #ef4444;
-  background: rgba(239, 68, 68, 0.1);
+  background: rgba(239, 68, 68, 0.12);
 }
 
 .td-block-row.after {
@@ -1192,7 +1203,14 @@ body.td-active #send_textarea {
   font-variant-numeric: tabular-nums;
 }
 
-/* === Fix Advisor, Cache Warmer & Simulator === */
+.td-block-go {
+  font-size: 10px;
+  color: var(--td-accent);
+  opacity: 0.75;
+  flex-shrink: 0;
+}
+
+/* === Fix Advisor, Cache Warmer, Simulator & Note === */
 .td-fix-list {
   display: flex;
   flex-direction: column;
@@ -1242,4 +1260,32 @@ body.td-active #send_textarea {
   min-width: 0;
   max-width: 100%;
   box-sizing: border-box;
-  }
+}
+
+.td-cache-note {
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px dashed var(--td-border);
+  background: var(--td-glass-card);
+  color: var(--td-muted);
+  font-size: 10.5px;
+  line-height: 1.42;
+  white-space: normal !important;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.td-cache-note b {
+  color: var(--td-text);
+}
+
+.td-cache-note code {
+  font-size: 10px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--td-glass-hover);
+  color: var(--td-text);
+}
