@@ -2,8 +2,9 @@
   const EXT_KEY = 'typedeck';
   const SUMMARY_PROMPT_KEY = 'td_chat_summary_prompt';
   const NAV_PAGE_SIZE = 10;
-  const DEFAULT_SUM_INSTRUCTION =
-    'Summarize the following roleplay excerpt into concise, factual third-person bullet points. Capture key plot events, location changes, character decisions, relationship shifts, and unresolved threads. Do not include meta commentary.';
+  const DEFAULT_SUM_INSTRUCTION = "Summarize the following roleplay excerpt into a compact, factual third-person record (EVENTS + STATE). Use full proper names in every bullet, past tense for events and present tense for current state. Capture actions taken, outcomes, location changes, relationship shifts, items gained/lost, and unresolved threads. Limit the summary to {{words}} words or less. Output only the summary with no meta commentary.";
+  const YHUL_LOREBOOK_TEMPLATE = {"entries": {"0": {"uid": 0, "key": [], "keysecondary": [], "comment": "\u2605 NOW \u2014 always on (blue)", "content": "\u2501\u2501 RIGHT NOW \u2501\u2501\nCondition: <injuries, curses, exhaustion \u2014 anything still affecting {{user}}>\nNot saying (background): <at most one or two things {{user}} is keeping quiet, and from whom>\nDon't forget: <the one thing the bot keeps getting wrong>\n\n\u2501\u2501 THIS CHAPTER \u2501\u2501\n1. <Full Name> did <what>; <what happened as a result>.\n2. <Full Name> did <what>; <what happened as a result>.\n3. \n\n\u2501\u2501 STILL OPEN (background threads: they can wait, drift, or go dormant; never force them into a scene) \u2501\u2501\n- <a promise, threat, or question nobody has answered yet>\n- <another one \u2014 keep this list to two or three>\n\nEverything above is background context. Characters don't need to act on, mention, or resolve any of it in a given reply.", "constant": true, "vectorized": false, "selective": true, "selectiveLogic": 0, "addMemo": true, "order": 100, "position": 4, "disable": false, "excludeRecursion": true, "preventRecursion": true, "delayUntilRecursion": false, "probability": 100, "useProbability": true, "depth": 2, "group": "", "groupOverride": false, "groupWeight": 100, "scanDepth": null, "caseSensitive": null, "matchWholeWords": null, "useGroupScoring": null, "automationId": "", "role": 0, "sticky": 0, "cooldown": 0, "delay": 0, "displayIndex": 0, "ignoreBudget": false, "matchPersonaDescription": false, "matchCharacterDescription": false, "matchCharacterPersonality": false, "matchCharacterDepthPrompt": false, "matchScenario": false, "matchCreatorNotes": false, "outletName": "", "triggers": [], "characterFilter": {"isExclude": false, "names": [], "tags": []}}, "1": {"uid": 1, "key": ["<chapter name>", "<a place only this chapter used>", "<a thing only this chapter used>"], "keysecondary": [], "comment": "Chapter 1 \u2014 <name it>", "content": "WHAT HAPPENED\n1. <Full Name> did <what>; <result>.\n2. <Full Name> did <what>; <result>.\n3. <Full Name> did <what>; <result>.\n\nWHAT IT CHANGED\n- <something about the world or the cast that is now permanently different>\n- <something from this chapter that could still come back later>", "constant": false, "vectorized": false, "selective": true, "selectiveLogic": 0, "addMemo": true, "order": 50, "position": 4, "disable": false, "excludeRecursion": false, "preventRecursion": false, "delayUntilRecursion": false, "probability": 100, "useProbability": true, "depth": 4, "group": "", "groupOverride": false, "groupWeight": 100, "scanDepth": 3, "caseSensitive": null, "matchWholeWords": null, "useGroupScoring": null, "automationId": "", "role": 0, "sticky": 5, "cooldown": 0, "delay": 0, "displayIndex": 1, "ignoreBudget": false, "matchPersonaDescription": false, "matchCharacterDescription": false, "matchCharacterPersonality": false, "matchCharacterDepthPrompt": false, "matchScenario": false, "matchCreatorNotes": false, "outletName": "", "triggers": [], "characterFilter": {"isExclude": false, "names": [], "tags": []}}, "2": {"uid": 2, "key": ["<chapter name>"], "keysecondary": [], "comment": "Chapter \u2014 COPY ME (turn on when used)", "content": "WHAT HAPPENED\n1. \n2. \n3. \n\nWHAT IT CHANGED\n- \n- ", "constant": false, "vectorized": false, "selective": true, "selectiveLogic": 0, "addMemo": true, "order": 50, "position": 4, "disable": true, "excludeRecursion": false, "preventRecursion": false, "delayUntilRecursion": false, "probability": 100, "useProbability": true, "depth": 4, "group": "", "groupOverride": false, "groupWeight": 100, "scanDepth": 3, "caseSensitive": null, "matchWholeWords": null, "useGroupScoring": null, "automationId": "", "role": 0, "sticky": 5, "cooldown": 0, "delay": 0, "displayIndex": 2, "ignoreBudget": false, "matchPersonaDescription": false, "matchCharacterDescription": false, "matchCharacterPersonality": false, "matchCharacterDepthPrompt": false, "matchScenario": false, "matchCreatorNotes": false, "outletName": "", "triggers": [], "characterFilter": {"isExclude": false, "names": [], "tags": []}}, "3": {"uid": 3, "key": ["<Full Name>", "<first name>", "<last name>", "<nickname>"], "keysecondary": [], "comment": "Person \u2014 <Name>", "content": "Feels about {{user}}: <one line \u2014 warm, wary, obsessed, furious, whatever it is now>\nBetween them: <the current state of the relationship, and the last big moment in it>\nHasn't said (background): <one thing this person feels or wants but hasn't admitted out loud \u2014 it can stay unsaid>\nNow knows: <what they learned during this story that they didn't know before>\nStill doesn't know: <what is being kept from them>\nOwes / is owed: <promises, debts, threats>\nRight now: <injured, missing, elsewhere \u2014 only if it matters>\n\nDon't retcon what has happened between them. Feelings can still warm, cool, or stall naturally from here.", "constant": false, "vectorized": false, "selective": true, "selectiveLogic": 0, "addMemo": true, "order": 50, "position": 4, "disable": false, "excludeRecursion": false, "preventRecursion": false, "delayUntilRecursion": false, "probability": 100, "useProbability": true, "depth": 4, "group": "", "groupOverride": false, "groupWeight": 100, "scanDepth": 3, "caseSensitive": null, "matchWholeWords": null, "useGroupScoring": null, "automationId": "", "role": 0, "sticky": 5, "cooldown": 0, "delay": 0, "displayIndex": 3, "ignoreBudget": false, "matchPersonaDescription": false, "matchCharacterDescription": false, "matchCharacterPersonality": false, "matchCharacterDepthPrompt": false, "matchScenario": false, "matchCreatorNotes": false, "outletName": "", "triggers": [], "characterFilter": {"isExclude": false, "names": [], "tags": []}}, "4": {"uid": 4, "key": ["<Full Name>"], "keysecondary": [], "comment": "Person \u2014 COPY ME (turn on when used)", "content": "Feels about {{user}}: \nBetween them: \nHasn't said (background): \nNow knows: \nStill doesn't know: \nOwes / is owed: \nRight now: \n\nDon't retcon what has happened between them. Feelings can still warm, cool, or stall naturally from here.", "constant": false, "vectorized": false, "selective": true, "selectiveLogic": 0, "addMemo": true, "order": 50, "position": 4, "disable": true, "excludeRecursion": false, "preventRecursion": false, "delayUntilRecursion": false, "probability": 100, "useProbability": true, "depth": 4, "group": "", "groupOverride": false, "groupWeight": 100, "scanDepth": 3, "caseSensitive": null, "matchWholeWords": null, "useGroupScoring": null, "automationId": "", "role": 0, "sticky": 5, "cooldown": 0, "delay": 0, "displayIndex": 4, "ignoreBudget": false, "matchPersonaDescription": false, "matchCharacterDescription": false, "matchCharacterPersonality": false, "matchCharacterDepthPrompt": false, "matchScenario": false, "matchCreatorNotes": false, "outletName": "", "triggers": [], "characterFilter": {"isExclude": false, "names": [], "tags": []}}, "5": {"uid": 5, "key": ["<Place Name>", "<something inside it people mention>", "<what characters call it casually>"], "keysecondary": [], "comment": "Place \u2014 <Name>", "content": "Looks and feels like: <2-3 details the bot should keep reusing so it stops re-describing the place differently>\nUsually here: <who you normally run into>\nRules: <what you can't do here, or what's dangerous about it>\nChanged: <damage, new occupants, anything the story altered>", "constant": false, "vectorized": false, "selective": true, "selectiveLogic": 0, "addMemo": true, "order": 50, "position": 4, "disable": false, "excludeRecursion": false, "preventRecursion": false, "delayUntilRecursion": false, "probability": 100, "useProbability": true, "depth": 4, "group": "", "groupOverride": false, "groupWeight": 100, "scanDepth": 3, "caseSensitive": null, "matchWholeWords": null, "useGroupScoring": null, "automationId": "", "role": 0, "sticky": 5, "cooldown": 0, "delay": 0, "displayIndex": 5, "ignoreBudget": false, "matchPersonaDescription": false, "matchCharacterDescription": false, "matchCharacterPersonality": false, "matchCharacterDepthPrompt": false, "matchScenario": false, "matchCreatorNotes": false, "outletName": "", "triggers": [], "characterFilter": {"isExclude": false, "names": [], "tags": []}}, "6": {"uid": 6, "key": ["<Place Name>"], "keysecondary": [], "comment": "Place \u2014 COPY ME (turn on when used)", "content": "Looks and feels like: \nUsually here: \nRules: \nChanged: ", "constant": false, "vectorized": false, "selective": true, "selectiveLogic": 0, "addMemo": true, "order": 50, "position": 4, "disable": true, "excludeRecursion": false, "preventRecursion": false, "delayUntilRecursion": false, "probability": 100, "useProbability": true, "depth": 4, "group": "", "groupOverride": false, "groupWeight": 100, "scanDepth": 3, "caseSensitive": null, "matchWholeWords": null, "useGroupScoring": null, "automationId": "", "role": 0, "sticky": 5, "cooldown": 0, "delay": 0, "displayIndex": 6, "ignoreBudget": false, "matchPersonaDescription": false, "matchCharacterDescription": false, "matchCharacterPersonality": false, "matchCharacterDepthPrompt": false, "matchScenario": false, "matchCreatorNotes": false, "outletName": "", "triggers": [], "characterFilter": {"isExclude": false, "names": [], "tags": []}}, "7": {"uid": 7, "key": [], "keysecondary": [], "comment": "\u2606 READ ME FIRST \u2014 delete when done", "content": "HOW TO USE THIS BOOK (Template by @yhul on Discord)\n\nBLUE (always on) \u2014 just the NOW entry. Keep it short. Overwrite it, never add to the bottom.\nGREEN (keyword) \u2014 everything else. Free until a keyword shows up in chat.\n\nDelete this entry once you've got the hang of it.", "constant": false, "vectorized": false, "selective": true, "selectiveLogic": 0, "addMemo": true, "order": 1, "position": 0, "disable": true, "excludeRecursion": true, "preventRecursion": true, "delayUntilRecursion": false, "probability": 100, "useProbability": true, "depth": 4, "group": "", "groupOverride": false, "groupWeight": 100, "scanDepth": null, "caseSensitive": null, "matchWholeWords": null, "useGroupScoring": null, "automationId": "", "role": 0, "sticky": 0, "cooldown": 0, "delay": 0, "displayIndex": 7, "ignoreBudget": false, "matchPersonaDescription": false, "matchCharacterDescription": false, "matchCharacterPersonality": false, "matchCharacterDepthPrompt": false, "matchScenario": false, "matchCreatorNotes": false, "outletName": "", "triggers": [], "characterFilter": {"isExclude": false, "names": [], "tags": []}}}};
+  const DEFAULT_LORE_BUILDER_PROMPT = "You are filling in a SillyTavern chat-memory lorebook from a roleplay summary. Output ONE valid JSON file, nothing else (optionally followed by a brief changelog note after the JSON block).\n\nINPUTS I'M GIVING YOU\n1. BLANK TEMPLATE: the \"SIMPLE Chat Lorebook - Blank v2\" JSON (use its entries as your field templates).\n2. SUMMARY: EVENTS + STATE output from the Summarize tool.\n3. EXISTING BOOK (optional): if attached, UPDATE it instead of starting fresh.\n4. NAMES: Bot character = {{BOT_NAME}}. My persona = {{PERSONA_NAME}}. Other lorebooks running alongside this one: {{OTHER_BOOKS}}.\n\nOUTPUT FORMAT\n- Exactly the template's shape: {\"entries\": {\"0\": {...}, \"1\": {...}}}. No \"name\" or \"description\" wrapper; SillyTavern names the book from the filename.\n- Every entry has the exact same field set as the template entries. Don't add or remove fields.\n- \"uid\" and \"displayIndex\" both run 0,1,2\u2026 in display order, and the \"entries\" object keys match the uid.\n- Keep the template's settings. NOW: constant true, depth 2, order 100, sticky 0. Chapter/Person/Place: constant false, position 4, depth 4, order 50, sticky 5, scanDepth 3.\n- Set \"matchWholeWords\": true on every keyed entry.\n- Keep the template's three COPY ME entries and the READ ME entry at the end, all with \"disable\": true.\n\nENTRY ORDER\nNOW \u2192 Chapters (oldest first) \u2192 Persons (bot first, then by importance) \u2192 story-state entries \u2192 Places \u2192 disabled old versions \u2192 COPY ME \u00d73 \u2192 READ ME.\n\nWRITING RULES (all entries)\n- Use full proper names in every line, never pronouns alone. Keep it third person, past tense for events and present tense for state.\n- One job per entry: Chapters hold WHAT HAPPENED, Person entries hold what is TRUE NOW. Never store the same fact in both. When in doubt, the fact goes in the Person entry.\n- No prose flourishes, speculation, or invented details. Leave a field out rather than fill it with filler.\n- Never invent dates or times.\n\nNOW ENTRY (always on: keep it to ~350 tokens max)\n- Condition: 1\u20132 lines covering injuries, clothing or appearance that matter, active effects, and who's holding what.\n- Not saying (background): 1\u20132 lines MAX. Pick the secrets that matter most to the plot.\n- STILL OPEN: 2\u20133 threads MAX. Prefer scheduled or concrete things (an appointment, a planned outing) over unexplained mysteries, because mysteries make the bot force drama. Move lesser threads into the relevant Person entry instead.\n- Keep the template's STILL OPEN header and the closing \"Everything above is background context\u2026\" line verbatim.\n- Don't use the template's THIS CHAPTER section in NOW; events go in Chapter entries.\n- When updating, OVERWRITE NOW completely. Don't append.\n\nCHAPTER ENTRIES (~150\u2013250 tokens each)\n- 4\u20138 numbered beats under WHAT HAPPENED, plus 1\u20132 lines under WHAT IT CHANGED.\n- If a summary covers distinct phases (different locations or a big time jump), split it into two chapters.\n- If the summary repeats events already covered by an earlier chapter, skip them.\n- If the RP time-skipped past an event (e.g. a meeting), say in one line that it happened off-screen and needs no revisiting.\n\nPERSON ENTRIES\n- Use the template fields: Feels about {{PERSONA_NAME}} / Between them / Hasn't said (background) / Now knows / Still doesn't know / Owes / is owed / Right now. Add \"Who:\" first for minor characters, and \"Own history:\" for the bot's own backstory if revealed.\n- End every major character's entry with the template's line: \"Don't retcon what has happened between them. Feelings can still warm, cool, or stall naturally from here.\" Tiny one-line NPCs (a barista, an assistant) can skip it.\n- Minor characters get 1\u20133 lines total.\n- If two characters share a name (e.g. two Marcuses), label each entry \"(not the other X)\".\n- If a character already has a profile in another running lorebook, title the entry \"Story state \u2014 [Name] (other book has their profile)\" and open with \"In this story only (who they are comes from their profile entry):\". Then list ONLY this chat's events, with no appearance or personality.\n\nPLACE ENTRIES\n- Looks and feels like: 2\u20133 reusable details. Usually here / Rules (only if real) / Changed.\n\nKEYWORDS (the most important part)\n- Never use the bot's name or my persona's name as a key, or any word that appears in nearly every message. Otherwise the entry never turns off.\n- Person: first name, surname, nickname, and maybe one unique thing tied only to them.\n- Place: its proper name, plus one or two distinctive objects inside it.\n- Chapter: 5\u201310 one-off details that ONLY that chapter used (a specific bar name, a brand, a nickname, a city visited once). No main-cast names, home locations, or things discussed every scene.\n- Banned: words under 4 letters, and plain words that fire constantly (office, door, car, phone, heat, bed, house).\n- Add plural forms where natural (churro + churros), since whole-word matching won't match plurals.\n- Avoid giving two entries the same key unless they really should fire together.\n- If the bot's surname appears inside other keys or phrases (e.g. a company name), expect that entry to fire often. That's acceptable only for the bot's own entry.\n\nUPDATING AN EXISTING BOOK\n- Overwrite NOW.\n- Add a new Chapter for the new events.\n- Rewrite affected Person/Place entries to merge old and new: keep what's still true, drop what's resolved, and don't duplicate.\n- Add entries for newly important characters or places.\n- If old chapters have grown past ~300 tokens, write compact replacements and set the old ones to \"disable\": true, renamed \"(OFF, full version) \u2026\". Don't delete them.\n- Keep the bot's Person entry as the most complete source of current relationship state. Condense it rather than letting it grow past ~600 tokens.\n\nAFTER THE JSON\nUnder the JSON block, give a short plain-text list: entries added or changed, any keys you deliberately avoided and why, and anything in the summary you weren't sure how to place.";
 
   const AUTOCLOSE_PAIRS = {
     '"': '"',
@@ -194,16 +195,29 @@
       recentPersonas: [],
       recentConnections: [],
       recentCharacters: [],
-      summaryRemindEvery: 20,
+      summaryRemindEvery: 10,
+      summaryUpdateEveryWords: 0,
+      summaryTargetWords: 200,
+      summaryResponseTokens: 0,
+      summaryMaxMessages: 0,
+      summaryPromptBuilder: 'raw', // 'raw' | 'classic'
+      summaryNoWIAN: false,
+      summaryPaused: false,
+      summaryConnectionProfile: '',
       summaryInstruction: DEFAULT_SUM_INSTRUCTION,
       autocloseEnabled: true,
       contextBarEnabled: true,
       autoSummarizeEnabled: false,
-      autoSummarizeEvery: 20,
       autoHideEnabled: false,
       autoHideThresholdPct: 80,
       autoHideKeepLast: 10,
       autoHideSummarize: true,
+      loreBuilderTarget: '__auto__',
+      loreBuilderTemplateMode: 'yhul', // 'yhul' | 'custom'
+      loreBuilderCustomTemplate: '',
+      loreBuilderPrompt: DEFAULT_LORE_BUILDER_PROMPT,
+      loreBuilderClearSummary: true,
+      loreBuilderAutoSync: false,
     };
   }
 
@@ -218,16 +232,29 @@
     if (!Array.isArray(cfg.recentPersonas)) cfg.recentPersonas = [];
     if (!Array.isArray(cfg.recentConnections)) cfg.recentConnections = [];
     if (!Array.isArray(cfg.recentCharacters)) cfg.recentCharacters = [];
-    if (typeof cfg.summaryRemindEvery !== 'number') cfg.summaryRemindEvery = 20;
+    if (typeof cfg.summaryRemindEvery !== 'number') cfg.summaryRemindEvery = 10;
+    if (typeof cfg.summaryUpdateEveryWords !== 'number') cfg.summaryUpdateEveryWords = 0;
+    if (typeof cfg.summaryTargetWords !== 'number') cfg.summaryTargetWords = 200;
+    if (typeof cfg.summaryResponseTokens !== 'number') cfg.summaryResponseTokens = 0;
+    if (typeof cfg.summaryMaxMessages !== 'number') cfg.summaryMaxMessages = 0;
+    if (!cfg.summaryPromptBuilder) cfg.summaryPromptBuilder = 'raw';
+    if (typeof cfg.summaryNoWIAN !== 'boolean') cfg.summaryNoWIAN = false;
+    if (typeof cfg.summaryPaused !== 'boolean') cfg.summaryPaused = false;
+    if (typeof cfg.summaryConnectionProfile !== 'string') cfg.summaryConnectionProfile = '';
     if (!cfg.summaryInstruction) cfg.summaryInstruction = DEFAULT_SUM_INSTRUCTION;
     if (typeof cfg.autocloseEnabled !== 'boolean') cfg.autocloseEnabled = true;
     if (typeof cfg.contextBarEnabled !== 'boolean') cfg.contextBarEnabled = true;
     if (typeof cfg.autoSummarizeEnabled !== 'boolean') cfg.autoSummarizeEnabled = false;
-    if (typeof cfg.autoSummarizeEvery !== 'number') cfg.autoSummarizeEvery = 20;
     if (typeof cfg.autoHideEnabled !== 'boolean') cfg.autoHideEnabled = false;
     if (typeof cfg.autoHideThresholdPct !== 'number') cfg.autoHideThresholdPct = 80;
     if (typeof cfg.autoHideKeepLast !== 'number') cfg.autoHideKeepLast = 10;
     if (typeof cfg.autoHideSummarize !== 'boolean') cfg.autoHideSummarize = true;
+    if (!cfg.loreBuilderTarget) cfg.loreBuilderTarget = '__auto__';
+    if (!cfg.loreBuilderTemplateMode) cfg.loreBuilderTemplateMode = 'yhul';
+    if (typeof cfg.loreBuilderCustomTemplate !== 'string') cfg.loreBuilderCustomTemplate = '';
+    if (!cfg.loreBuilderPrompt) cfg.loreBuilderPrompt = DEFAULT_LORE_BUILDER_PROMPT;
+    if (typeof cfg.loreBuilderClearSummary !== 'boolean') cfg.loreBuilderClearSummary = true;
+    if (typeof cfg.loreBuilderAutoSync !== 'boolean') cfg.loreBuilderAutoSync = false;
 
     const validIds = new Set(ICON_CATALOG.map(i => i.id));
     cfg.order = cfg.order.filter(id => validIds.has(id));
@@ -908,33 +935,243 @@
     if (activePopover === 'summary') renderSummaryPopover();
   }
 
-  async function generateSummaryForIndices(indices, instruction) {
+  async function callSummaryLLM(promptText, { responseTokens = 0, useClassic = false, skipWIAN = false, profileId = '' } = {}) {
     const ctx = getCtx();
+    const maxTok = Math.max(0, Number(responseTokens || 0));
+
+    // 1. Dedicated Connection Manager Profile (cheaper/faster model without switching main chat)
+    if (profileId && ctx.ConnectionManagerRequestService && typeof ctx.ConnectionManagerRequestService.sendRequest === 'function') {
+      const messages = [{ role: 'user', content: promptText }];
+      const res = await ctx.ConnectionManagerRequestService.sendRequest(
+        profileId,
+        messages,
+        maxTok > 0 ? maxTok : undefined,
+        { extractData: true, includePreset: false, includeInstruct: false }
+      );
+      const out = typeof res === 'string' ? res : res?.content ?? res?.text ?? res?.choices?.[0]?.message?.content ?? '';
+      return String(out || '').trim();
+    }
+
+    // 2. Classic quiet mode (uses current chat context, optionally skipping WI/AN)
+    if (useClassic && typeof ctx.generateQuietPrompt === 'function') {
+      try {
+        const out = await ctx.generateQuietPrompt({
+          quietPrompt: promptText,
+          quietToLoud: false,
+          skipWIAN: Boolean(skipWIAN),
+          responseLength: maxTok > 0 ? maxTok : undefined,
+        });
+        return String(out || '').trim();
+      } catch {
+        const out = await ctx.generateQuietPrompt(promptText, false, Boolean(skipWIAN));
+        return String(out || '').trim();
+      }
+    }
+
+    // 3. Raw mode (clean prompt, no bloated chat/WI overhead)
+    if (typeof ctx.generateRaw === 'function') {
+      const opts = { prompt: promptText };
+      if (maxTok > 0) opts.responseLength = maxTok;
+      const out = await ctx.generateRaw(opts);
+      return String(typeof out === 'string' ? out : out?.text || '').trim();
+    }
+
+    if (typeof ctx.generateQuietPrompt === 'function') {
+      const out = await ctx.generateQuietPrompt(promptText, false, Boolean(skipWIAN));
+      return String(out || '').trim();
+    }
+
+    throw new Error('No generation API available in this ST version.');
+  }
+
+  function applyWordsMacro(instruction, targetWords) {
+    const w = Math.max(0, Number(targetWords || 0));
+    let out = String(instruction || DEFAULT_SUM_INSTRUCTION);
+    if (/\{\{\s*words\s*\}\}/i.test(out)) {
+      return out.replace(/\{\{\s*words\s*\}\}/gi, w > 0 ? String(w) : 'concise');
+    }
+    if (w > 0) {
+      out += `\nLimit the summary to ${w} words or less.`;
+    }
+    return out;
+  }
+
+  async function generateSummaryForIndices(indices, instructionOverride = null) {
+    const ctx = getCtx();
+    const cfg = getConfig();
     const chat = ctx.chat || [];
-    const transcript = indices
+
+    let usedIndices = [...indices];
+    const maxMsgs = Math.max(0, Number(cfg.summaryMaxMessages || 0));
+    if (maxMsgs > 0 && usedIndices.length > maxMsgs) {
+      usedIndices = usedIndices.slice(-maxMsgs);
+    }
+
+    const transcript = usedIndices
       .map(idx => {
         const m = chat[idx];
         return `[#${idx + 1}] ${m?.name || (m?.is_user ? 'User' : 'Character')}: ${(m?.mes || '').trim()}`;
       })
       .join('\n\n');
 
-    const firstNum = indices[0] + 1;
-    const lastNum = indices[indices.length - 1] + 1;
-    const prompt = `${instruction}\n\n---\nEXCERPT (Messages #${firstNum} to #${lastNum}):\n${transcript}`;
+    const firstNum = usedIndices[0] + 1;
+    const lastNum = usedIndices[usedIndices.length - 1] + 1;
+    const finalInstruction = applyWordsMacro(instructionOverride || cfg.summaryInstruction, cfg.summaryTargetWords);
+    const prompt = `${finalInstruction}\n\n---\nEXCERPT (Messages #${firstNum} to #${lastNum}):\n${transcript}`;
 
-    let result = '';
-    if (typeof ctx.generateRaw === 'function') {
-      const out = await ctx.generateRaw({ prompt });
-      result = typeof out === 'string' ? out : out?.text || '';
-    } else if (typeof ctx.generateQuietPrompt === 'function') {
-      result = await ctx.generateQuietPrompt(prompt, false, false);
-    } else {
-      throw new Error('No generation API available in this ST version.');
-    }
+    const result = await callSummaryLLM(prompt, {
+      responseTokens: cfg.summaryResponseTokens,
+      useClassic: cfg.summaryPromptBuilder === 'classic',
+      skipWIAN: cfg.summaryNoWIAN,
+      profileId: cfg.summaryConnectionProfile,
+    });
 
-    result = String(result || '').trim();
     if (!result) throw new Error('Model returned an empty summary.');
     return result;
+  }
+
+  // === Memory Lorebook Builder (Template by @yhul on Discord) ===
+  let loreBuilderRunning = false;
+  let lastLoreChangelog = '';
+
+  function extractJsonAndNote(rawText) {
+    const str = String(rawText || '').trim();
+    let jsonStr = '';
+    let note = '';
+
+    const fenceMatch = str.match(/```(?:json)?\s*([\s\S]*?)```/i);
+    if (fenceMatch) {
+      jsonStr = fenceMatch[1].trim();
+      note = str.slice(fenceMatch.index + fenceMatch[0].length).trim();
+    } else {
+      const firstBrace = str.indexOf('{');
+      const lastBrace = str.lastIndexOf('}');
+      if (firstBrace !== -1 && lastBrace > firstBrace) {
+        jsonStr = str.slice(firstBrace, lastBrace + 1);
+        note = str.slice(lastBrace + 1).trim();
+      }
+    }
+
+    if (!jsonStr) throw new Error('Model did not return valid JSON.');
+    const parsed = JSON.parse(jsonStr);
+    if (!parsed || typeof parsed !== 'object' || !parsed.entries || typeof parsed.entries !== 'object') {
+      throw new Error('JSON is missing the required {"entries": {...}} structure.');
+    }
+    return { data: parsed, note };
+  }
+
+  async function buildOrUpdateMemoryLorebook({ btnEl = null, silent = false } = {}) {
+    if (loreBuilderRunning) return;
+    const ctx = getCtx();
+    const cfg = getConfig();
+    const st = getChatSummaryState();
+    const summaryText = (st.text || '').trim();
+
+    if (!summaryText) {
+      if (!silent) notify('Generate or paste a Saved Summary first.', 'Memory Lorebook', 'warning');
+      return;
+    }
+
+    // Resolve template JSON
+    let templateObj = YHUL_LOREBOOK_TEMPLATE;
+    if (cfg.loreBuilderTemplateMode === 'custom' && cfg.loreBuilderCustomTemplate.trim()) {
+      try {
+        const parsedTpl = JSON.parse(cfg.loreBuilderCustomTemplate);
+        if (parsedTpl && parsedTpl.entries) templateObj = parsedTpl;
+      } catch {
+        notify('Custom template JSON is invalid — falling back to @yhul v2 template.', 'Memory Lorebook', 'warning');
+      }
+    }
+
+    // Determine target lorebook name
+    const charObj = ctx.characters?.[ctx.characterId];
+    const botName = charObj?.name || ctx.name2 || 'Character';
+    const personaName = ctx.name1 || 'User';
+    const safeBot = botName.replace(/[^a-zA-Z0-9 _-]/g, '').trim() || 'Chat';
+
+    let targetBook = cfg.loreBuilderTarget;
+    if (!targetBook || targetBook === '__auto__') {
+      targetBook = ctx.chatMetadata?.td_memory_book || `Memory - ${safeBot}`;
+    }
+
+    // Check if target book already exists so we UPDATE it instead of starting fresh
+    let existingBook = null;
+    try {
+      const loaded = await loadBookData(targetBook);
+      if (loaded && loaded.entries && Object.keys(loaded.entries).length > 0) {
+        existingBook = loaded;
+      }
+    } catch {
+      existingBook = null;
+    }
+
+    // Collect other running lorebooks for the NAMES header
+    const wi = await getWorldInfoModule();
+    const charBook = charObj?.data?.extensions?.world || '';
+    const activeAvatar = ctx.userAvatar || '';
+    const personaBook = ctx.powerUserSettings?.persona_descriptions?.[activeAvatar]?.lorebook || '';
+    const globalBooks = Array.isArray(wi.selected_world_info) ? wi.selected_world_info : [];
+    const otherBooks = [...new Set([charBook, personaBook, ...globalBooks].filter(b => b && b !== targetBook))];
+
+    const basePrompt = (cfg.loreBuilderPrompt || DEFAULT_LORE_BUILDER_PROMPT)
+      .replace(/\{\{BOT_NAME\}\}/g, botName)
+      .replace(/\{\{PERSONA_NAME\}\}/g, personaName)
+      .replace(/\{\{OTHER_BOOKS\}\}/g, otherBooks.length ? otherBooks.join(', ') : 'none');
+
+    const fullPrompt = [
+      basePrompt,
+      `\n=== 1. BLANK TEMPLATE JSON ===\n${JSON.stringify(templateObj)}`,
+      `\n=== 2. SUMMARY ===\n${summaryText}`,
+      existingBook ? `\n=== 3. EXISTING BOOK (UPDATE THIS) ===\n${JSON.stringify(existingBook)}` : '\n=== 3. EXISTING BOOK ===\nNone (create fresh from template).',
+    ].join('\n');
+
+    loreBuilderRunning = true;
+    const prevText = btnEl?.textContent || '';
+    if (btnEl) {
+      btnEl.disabled = true;
+      btnEl.textContent = existingBook ? 'Updating Lorebook...' : 'Building Lorebook...';
+    }
+
+    try {
+      notify(`${existingBook ? 'Updating' : 'Creating'} "${targetBook}"...`, 'Memory Lorebook', 'info');
+      const rawOut = await callSummaryLLM(fullPrompt, {
+        responseTokens: Math.max(2048, Number(cfg.summaryResponseTokens || 0)),
+        useClassic: false,
+        skipWIAN: true,
+        profileId: cfg.summaryConnectionProfile,
+      });
+
+      const { data, note } = extractJsonAndNote(rawOut);
+      await saveBookData(targetBook, data);
+
+      if (typeof wi.updateWorldInfoList === 'function') {
+        await wi.updateWorldInfoList();
+      }
+
+      // Attach to This Chat Only automatically
+      if (ctx.chatMetadata) {
+        ctx.chatMetadata.world_info = targetBook;
+        ctx.chatMetadata.td_memory_book = targetBook;
+        await ctx.saveMetadata?.();
+      }
+
+      lastLoreChangelog = note || `Saved ${Object.keys(data.entries).length} entries to "${targetBook}" and attached to this chat.`;
+
+      if (cfg.loreBuilderClearSummary) {
+        await saveChatSummaryState({ prevText: st.text || '', text: '' });
+      }
+
+      notify(`Lorebook "${targetBook}" saved & attached to this chat!`, 'Memory Lorebook', 'success');
+    } catch (err) {
+      notify(err?.message || 'Failed to build Memory Lorebook.', 'Memory Lorebook Error', 'error');
+    } finally {
+      loreBuilderRunning = false;
+      if (btnEl) {
+        btnEl.disabled = false;
+        btnEl.textContent = prevText;
+      }
+      if (activePopover === 'summary') renderSummaryPopover();
+    }
   }
 
   async function runBatchHide({ summarize = null, silentIfNone = false, btnEl = null } = {}) {
@@ -965,13 +1202,13 @@
     try {
       if (shouldSum) {
         notify(`Summarizing #${firstNum}–#${lastNum} before hiding...`, 'Auto-Hide', 'info');
-        const instruction = cfg.summaryInstruction || DEFAULT_SUM_INSTRUCTION;
-        const result = await generateSummaryForIndices(batch, instruction);
+        const result = await generateSummaryForIndices(batch);
         const st = getChatSummaryState();
         const header = `[Messages #${firstNum}–#${lastNum}]`;
         const prev = (st.text || '').trim();
         const combined = prev ? `${prev}\n\n${header}\n${result}` : `${header}\n${result}`;
         await saveChatSummaryState({
+          prevText: st.text || '',
           text: combined,
           lastIdx: Math.max(st.lastIdx ?? -1, batch[batch.length - 1]),
         });
@@ -987,6 +1224,10 @@
         'Auto-Hide',
         'success'
       );
+
+      if (shouldSum && cfg.loreBuilderAutoSync) {
+        await buildOrUpdateMemoryLorebook({ silent: true });
+      }
     } catch (err) {
       notify(err?.message || 'Auto-Hide failed (messages were not hidden).', 'Auto-Hide Error', 'error');
     } finally {
@@ -1001,7 +1242,7 @@
 
   function checkAutoHideTrigger() {
     const cfg = getConfig();
-    if (!cfg.autoHideEnabled || autoHideRunning) return;
+    if (!cfg.autoHideEnabled || cfg.summaryPaused || autoHideRunning) return;
 
     const max = Math.max(1, getActiveMaxContext());
     const pct = Math.round((ctxState.usedTokens / max) * 100);
@@ -1014,23 +1255,44 @@
 
   let autoSumRunning = false;
 
+  function getUnsummarizedWordCount() {
+    const ctx = getCtx();
+    const chat = Array.isArray(ctx.chat) ? ctx.chat : [];
+    if (!chat.length) return 0;
+    const st = getChatSummaryState();
+    const startIdx = Math.max(0, Number(st.lastIdx ?? -1) + 1);
+    let words = 0;
+    for (let i = startIdx; i < chat.length; i++) {
+      const m = chat[i];
+      if (!m || m.is_system) continue;
+      const t = String(m.mes || '').trim();
+      if (t) words += t.split(/\s+/).length;
+    }
+    return words;
+  }
+
+  function shouldTriggerAutoSummary() {
+    const cfg = getConfig();
+    if (!cfg.autoSummarizeEnabled || cfg.summaryPaused) return false;
+    const msgEvery = Number(cfg.summaryRemindEvery || 0);
+    const wordEvery = Number(cfg.summaryUpdateEveryWords || 0);
+    const msgHit = msgEvery > 0 && getUnsummarizedCount() >= msgEvery;
+    const wordHit = wordEvery > 0 && getUnsummarizedWordCount() >= wordEvery;
+    return msgHit || wordHit;
+  }
+
   async function runAutoSummarizeStep() {
     if (autoSumRunning || autoHideRunning) return;
     const cfg = getConfig();
-    if (!cfg.autoSummarizeEnabled) return;
+    if (!shouldTriggerAutoSummary()) return;
 
-    const every = Math.max(2, Number(cfg.autoSummarizeEvery || 20));
     const ctx = getCtx();
     const chat = Array.isArray(ctx.chat) ? ctx.chat : [];
     const total = chat.length;
     if (total === 0) return;
 
     const st = getChatSummaryState();
-    const lastIdx = Number(st.lastIdx ?? -1);
-    const startIdx = Math.max(0, lastIdx + 1);
-    const unsummarized = total - startIdx;
-
-    if (unsummarized < every) return;
+    const startIdx = Math.max(0, Number(st.lastIdx ?? -1) + 1);
 
     const indices = [];
     for (let i = startIdx; i < total; i++) {
@@ -1044,18 +1306,22 @@
     autoSumRunning = true;
     try {
       notify(`Auto-summarizing #${firstNum}–#${lastNum}...`, 'Auto-Summary', 'info');
-      const instruction = cfg.summaryInstruction || DEFAULT_SUM_INSTRUCTION;
-      const result = await generateSummaryForIndices(indices, instruction);
+      const result = await generateSummaryForIndices(indices);
       const currSt = getChatSummaryState();
       const header = `[Messages #${firstNum}–#${lastNum}]`;
       const prev = (currSt.text || '').trim();
       const combined = prev ? `${prev}\n\n${header}\n${result}` : `${header}\n${result}`;
 
       await saveChatSummaryState({
+        prevText: currSt.text || '',
         text: combined,
         lastIdx: Math.max(Number(currSt.lastIdx ?? -1), indices[indices.length - 1]),
       });
       notify(`Auto-summary saved (#${firstNum}–#${lastNum}).`, 'Auto-Summary', 'success');
+
+      if (cfg.loreBuilderAutoSync) {
+        await buildOrUpdateMemoryLorebook({ silent: true });
+      }
       if (activePopover === 'summary') renderSummaryPopover();
     } catch (err) {
       notify(err?.message || 'Auto-summary failed.', 'Auto-Summary Error', 'error');
@@ -1215,10 +1481,10 @@
       }
     }
 
-    if (shouldToast && threshold > 0 && count > 0 && count >= threshold) {
-      if (cfg.autoSummarizeEnabled) {
+    if (shouldToast && !cfg.summaryPaused) {
+      if (shouldTriggerAutoSummary()) {
         runAutoSummarizeStep();
-      } else if (count % threshold === 0) {
+      } else if (threshold > 0 && count > 0 && count % threshold === 0) {
         notify(`${count} messages since last summary. Tap the Summary icon to update.`, 'Summary Reminder', 'info');
       }
     }
@@ -2100,9 +2366,11 @@
     drawPrompts('');
   }
 
-  // === 6. Chat Summary & Auto-Hide Popover ===
-  function renderSummaryPopover() {
+  // === 6. Chat Summary, Auto-Hide & Memory Lorebook Popover ===
+  async function renderSummaryPopover() {
     const pop = document.getElementById('td-popover');
+    if (!pop) return;
+
     const ctx = getCtx();
     const cfg = getConfig();
     const st = getChatSummaryState();
@@ -2114,14 +2382,173 @@
     const defaultFrom = Math.min(totalMsgs || 1, Math.max(1, (st.lastIdx ?? -1) + 2));
     const defaultTo = Math.max(1, totalMsgs);
     const unsummarized = getUnsummarizedCount();
+    const unsummarizedWords = getUnsummarizedWordCount();
+
+    const profiles = getConnectionProfiles();
+    const profileOpts =
+      `<option value="">Use Current Chat Connection</option>` +
+      profiles.map(p => `<option value="${escapeHtml(p.id)}" ${p.id === cfg.summaryConnectionProfile ? 'selected' : ''}>${escapeHtml(p.name)} (${escapeHtml(p.subtitle)})</option>`).join('');
+
+    const wi = await getWorldInfoModule();
+    const wiSelect = document.getElementById('world_info');
+    const allBooks = Array.isArray(wi.world_names) && wi.world_names.length
+      ? [...wi.world_names]
+      : wiSelect
+        ? Array.from(wiSelect.options).map(o => o.textContent.trim()).filter(Boolean)
+        : [];
+
+    const activeMemoryBook = ctx.chatMetadata?.td_memory_book || '';
+    const loreTargetOpts =
+      `<option value="__auto__" ${cfg.loreBuilderTarget === '__auto__' ? 'selected' : ''}>✦ Auto-Create / Reuse Chat Memory Book${activeMemoryBook ? ` (${escapeHtml(activeMemoryBook)})` : ''}</option>` +
+      allBooks.map(b => `<option value="${escapeHtml(b)}" ${b === cfg.loreBuilderTarget ? 'selected' : ''}>Update Existing: ${escapeHtml(b)}</option>`).join('');
 
     pop.innerHTML = `
       <div class="td-pop-header">
-        <span class="td-pop-heading">Chat Summary & Auto-Hide</span>
-        <span class="td-pop-count">${unsummarized} new / ${totalMsgs} total</span>
+        <span class="td-pop-heading">Chat Summary</span>
+        <span class="td-pop-count">${unsummarized} msgs · ${unsummarizedWords}w new</span>
       </div>
       <div class="td-pop-body" id="td-sum-body">
-        <div class="td-acc ${cfg.autoHideEnabled ? 'open' : ''}" id="td-ah-acc" style="flex-shrink:0;">
+        <div class="td-param-grid" style="flex-shrink:0;">
+          <div class="td-field-block">
+            <span class="td-field-label">From Msg #</span>
+            <input type="number" min="1" max="${defaultTo}" class="td-num-input" id="td-sum-from" value="${defaultFrom}">
+          </div>
+          <div class="td-field-block">
+            <span class="td-field-label">To Msg #</span>
+            <input type="number" min="1" max="${defaultTo}" class="td-num-input" id="td-sum-to" value="${defaultTo}">
+          </div>
+        </div>
+
+        <div class="td-chip-row" style="flex-shrink:0;">
+          <button type="button" class="td-chip" id="td-sum-q-since">Since Last (#${defaultFrom}–${defaultTo})</button>
+          <button type="button" class="td-chip" id="td-sum-q-last10">Last 10</button>
+          <button type="button" class="td-chip" id="td-sum-q-all">All (1–${defaultTo})</button>
+        </div>
+
+        <div style="display:flex;gap:6px;flex-shrink:0;">
+          <button type="button" class="td-btn done" id="td-sum-gen-append" style="flex:1;">✦ Summarize & Append</button>
+          <button type="button" class="td-btn" id="td-sum-gen-replace">Replace</button>
+        </div>
+
+        <div class="td-field-block" style="flex-shrink:0;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+            <span class="td-field-label">Saved Summary (editable)</span>
+            <button type="button" class="td-btn" id="td-sum-restore" style="padding:2px 7px;font-size:10px;" ${st.prevText ? '' : 'disabled'}>↺ Restore Previous</button>
+          </div>
+          <textarea class="td-summary-area" id="td-sum-text" placeholder="Your chat summary will appear here...">${escapeHtml(st.text || '')}</textarea>
+        </div>
+
+        <div style="display:flex;justify-content:space-between;gap:6px;flex-shrink:0;">
+          <button type="button" class="td-btn" id="td-sum-copy">Copy</button>
+          <button type="button" class="td-btn" id="td-sum-save">Save Changes</button>
+        </div>
+
+        <!-- Dropdown 1: Summary Settings (Connection, Target Words, Builder, Frequency) -->
+        <div class="td-acc" id="td-sum-settings-acc" style="flex-shrink:0;">
+          <button type="button" class="td-acc-head" id="td-sum-settings-toggle">
+            <span class="td-acc-head-left">
+              <span class="td-acc-caret">▶</span>
+              <span>Summary Settings</span>
+            </span>
+            <span class="td-pop-count">${cfg.summaryPaused ? 'PAUSED' : cfg.summaryTargetWords > 0 ? `${cfg.summaryTargetWords}w` : 'Active'}</span>
+          </button>
+          <div class="td-acc-body">
+            <div class="td-field-block">
+              <span class="td-field-label">Summary Connection Profile (cheaper model)</span>
+              <select class="td-select" id="td-sum-conn">${profileOpts}</select>
+            </div>
+
+            <div class="td-param-grid">
+              <div class="td-field-block">
+                <span class="td-field-label">Prompt Builder</span>
+                <select class="td-select" id="td-sum-builder">
+                  <option value="raw" ${cfg.summaryPromptBuilder === 'raw' ? 'selected' : ''}>Raw (Clean)</option>
+                  <option value="classic" ${cfg.summaryPromptBuilder === 'classic' ? 'selected' : ''}>Classic (In-Context)</option>
+                </select>
+              </div>
+              <div class="td-field-block">
+                <span class="td-field-label">Auto-Inject Summary</span>
+                <select class="td-select" id="td-sum-inject">
+                  <option value="top" ${st.injectMode === 'top' ? 'selected' : ''}>System (Cache-friendly)</option>
+                  <option value="in_chat" ${st.injectMode === 'in_chat' ? 'selected' : ''}>In-Chat (Depth 4)</option>
+                  <option value="off" ${st.injectMode === 'off' ? 'selected' : ''}>Off (Notes Only)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="td-param-grid">
+              <div class="td-field-block">
+                <span class="td-field-label">Target Length (words)</span>
+                <input type="number" min="0" step="50" class="td-num-input" id="td-sum-words" value="${cfg.summaryTargetWords}">
+              </div>
+              <div class="td-field-block">
+                <span class="td-field-label">API Response (0 = default)</span>
+                <input type="number" min="0" step="100" class="td-num-input" id="td-sum-resptok" value="${cfg.summaryResponseTokens}">
+              </div>
+            </div>
+
+            <div class="td-param-grid">
+              <div class="td-field-block">
+                <span class="td-field-label">Max Msgs / Request (0 = all)</span>
+                <input type="number" min="0" step="5" class="td-num-input" id="td-sum-maxmsgs" value="${cfg.summaryMaxMessages}">
+              </div>
+              <div class="td-field-block">
+                <span class="td-field-label">Update Every N Msgs (0 = off)</span>
+                <input type="number" min="0" step="5" class="td-num-input" id="td-sum-remind" value="${cfg.summaryRemindEvery}">
+              </div>
+            </div>
+
+            <div class="td-field-block">
+              <span class="td-field-label">Update Every N Words (0 = off)</span>
+              <input type="number" min="0" step="200" class="td-num-input" id="td-sum-wordfreq" value="${cfg.summaryUpdateEveryWords}">
+            </div>
+
+            <div class="td-toggle-row">
+              <div class="td-pop-text">
+                <div class="td-pop-title" style="font-size:12px;">Auto-Summarize (No Hide)</div>
+                <div class="td-pop-sub" style="font-size:10.5px;">Auto-run on msg/word frequency above</div>
+              </div>
+              <label class="td-switch">
+                <input type="checkbox" id="td-sum-auto-cb" ${cfg.autoSummarizeEnabled ? 'checked' : ''}>
+                <span class="td-slider"></span>
+              </label>
+            </div>
+
+            <div class="td-toggle-row">
+              <div class="td-pop-text">
+                <div class="td-pop-title" style="font-size:12px;">Pause Auto-Summary & Reminders</div>
+                <div class="td-pop-sub" style="font-size:10.5px;">Temporarily pause background triggers</div>
+              </div>
+              <label class="td-switch">
+                <input type="checkbox" id="td-sum-pause-cb" ${cfg.summaryPaused ? 'checked' : ''}>
+                <span class="td-slider"></span>
+              </label>
+            </div>
+
+            <div class="td-toggle-row">
+              <div class="td-pop-text">
+                <div class="td-pop-title" style="font-size:12px;">No WI / AN (Classic mode)</div>
+                <div class="td-pop-sub" style="font-size:10.5px;">Skip World Info & Author's Note</div>
+              </div>
+              <label class="td-switch">
+                <input type="checkbox" id="td-sum-nowian-cb" ${cfg.summaryNoWIAN ? 'checked' : ''}>
+                <span class="td-slider"></span>
+              </label>
+            </div>
+
+            <div class="td-field-block">
+              <span class="td-field-label">Summary Prompt (supports {{words}})</span>
+              <textarea class="td-summary-area" id="td-sum-prompt-input" style="min-height:84px;">${escapeHtml(cfg.summaryInstruction)}</textarea>
+              <div style="display:flex;justify-content:space-between;gap:6px;">
+                <button type="button" class="td-btn" id="td-sum-prompt-reset">Reset Default</button>
+                <button type="button" class="td-btn done" id="td-sum-prompt-save">Save Prompt</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Dropdown 2: Auto-Hide Context Guard -->
+        <div class="td-acc" id="td-ah-acc" style="flex-shrink:0;">
           <button type="button" class="td-acc-head" id="td-ah-toggle">
             <span class="td-acc-head-left">
               <span class="td-acc-caret">▶</span>
@@ -2179,87 +2606,145 @@
           </div>
         </div>
 
-        <div class="td-param-grid" style="flex-shrink:0;">
-          <div class="td-field-block">
-            <span class="td-field-label">From Msg #</span>
-            <input type="number" min="1" max="${defaultTo}" class="td-num-input" id="td-sum-from" value="${defaultFrom}">
-          </div>
-          <div class="td-field-block">
-            <span class="td-field-label">To Msg #</span>
-            <input type="number" min="1" max="${defaultTo}" class="td-num-input" id="td-sum-to" value="${defaultTo}">
-          </div>
-        </div>
-
-        <div class="td-chip-row" style="flex-shrink:0;">
-          <button type="button" class="td-chip" id="td-sum-q-since">Since Last (#${defaultFrom}–${defaultTo})</button>
-          <button type="button" class="td-chip" id="td-sum-q-last10">Last 10</button>
-          <button type="button" class="td-chip" id="td-sum-q-all">All (1–${defaultTo})</button>
-        </div>
-
-        <div class="td-acc" id="td-sum-prompt-acc" style="flex-shrink:0;overflow:visible;">
-          <button type="button" class="td-acc-head" id="td-sum-prompt-toggle">
+        <!-- Dropdown 3: Memory Lorebook Builder (Template by @yhul on Discord) -->
+        <div class="td-acc" id="td-lb-acc" style="flex-shrink:0;">
+          <button type="button" class="td-acc-head" id="td-lb-toggle">
             <span class="td-acc-head-left">
-              <span class="td-acc-caret" id="td-sum-prompt-caret">▶</span>
-              <span>Custom Summary Prompt</span>
+              <span class="td-acc-caret">▶</span>
+              <span>Memory Lorebook Builder</span>
             </span>
+            <span class="td-pop-count">@yhul v2</span>
           </button>
-          <div id="td-sum-prompt-box" style="display:none;flex-direction:column;gap:6px;padding:6px 8px 8px 8px;border-top:1px solid var(--td-border-soft);">
-            <textarea class="td-summary-area" id="td-sum-prompt-input" style="min-height:86px;" placeholder="Enter your custom summarization instructions...">${escapeHtml(cfg.summaryInstruction)}</textarea>
-            <div style="display:flex;justify-content:space-between;gap:6px;">
-              <button type="button" class="td-btn" id="td-sum-prompt-reset">Reset Default</button>
-              <button type="button" class="td-btn done" id="td-sum-prompt-save">Save Prompt</button>
+          <div class="td-acc-body">
+            <div class="td-cache-note">
+              Converts your Saved Summary into a structured SillyTavern chat-memory lorebook and auto-attaches it to this chat. Default template & rules by <b>@yhul</b> on Discord.
             </div>
+
+            <div class="td-field-block">
+              <span class="td-field-label">Target Lorebook</span>
+              <select class="td-select" id="td-lb-target">${loreTargetOpts}</select>
+            </div>
+
+            <div class="td-field-block">
+              <span class="td-field-label">Template Source</span>
+              <select class="td-select" id="td-lb-tpl-mode">
+                <option value="yhul" ${cfg.loreBuilderTemplateMode === 'yhul' ? 'selected' : ''}>Default: SIMPLE Chat Lorebook v2 (@yhul)</option>
+                <option value="custom" ${cfg.loreBuilderTemplateMode === 'custom' ? 'selected' : ''}>Custom JSON Template</option>
+              </select>
+            </div>
+
+            <div id="td-lb-custom-wrap" style="display:${cfg.loreBuilderTemplateMode === 'custom' ? 'flex' : 'none'};flex-direction:column;gap:5px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <span class="td-field-label">Custom Lorebook JSON</span>
+                <label class="td-btn" style="padding:2px 7px;font-size:10px;cursor:pointer;">
+                  Upload .json
+                  <input type="file" id="td-lb-file" accept=".json,application/json" style="display:none;">
+                </label>
+              </div>
+              <textarea class="td-summary-area" id="td-lb-custom-json" style="min-height:74px;" placeholder='{"entries": {"0": {...}}}' >${escapeHtml(cfg.loreBuilderCustomTemplate)}</textarea>
+            </div>
+
+            <div class="td-toggle-row">
+              <div class="td-pop-text">
+                <div class="td-pop-title" style="font-size:12px;">Clear Summary After Sync</div>
+                <div class="td-pop-sub" style="font-size:10.5px;">Avoid double-injecting summary + lorebook</div>
+              </div>
+              <label class="td-switch">
+                <input type="checkbox" id="td-lb-clear-cb" ${cfg.loreBuilderClearSummary ? 'checked' : ''}>
+                <span class="td-slider"></span>
+              </label>
+            </div>
+
+            <div class="td-toggle-row">
+              <div class="td-pop-text">
+                <div class="td-pop-title" style="font-size:12px;">Auto-Sync After Auto-Summary</div>
+                <div class="td-pop-sub" style="font-size:10.5px;">Uses 1 extra API call per auto-summary</div>
+              </div>
+              <label class="td-switch">
+                <input type="checkbox" id="td-lb-autosync-cb" ${cfg.loreBuilderAutoSync ? 'checked' : ''}>
+                <span class="td-slider"></span>
+              </label>
+            </div>
+
+            <button type="button" class="td-btn done" id="td-lb-run" style="width:100%;">
+              ✦ Build / Update Memory Lorebook
+            </button>
+
+            ${lastLoreChangelog ? `<div class="td-cache-note"><b>Last Sync:</b> ${escapeHtml(lastLoreChangelog)}</div>` : ''}
           </div>
-        </div>
-
-        <div style="display:flex;gap:6px;flex-shrink:0;">
-          <button type="button" class="td-btn done" id="td-sum-gen-append" style="flex:1;">✦ Summarize & Append</button>
-          <button type="button" class="td-btn" id="td-sum-gen-replace">Replace</button>
-        </div>
-
-        <div class="td-field-block" style="flex-shrink:0;">
-          <span class="td-field-label">Saved Summary (editable)</span>
-          <textarea class="td-summary-area" id="td-sum-text" placeholder="Your chat summary will appear here...">${escapeHtml(st.text || '')}</textarea>
-        </div>
-
-        <div class="td-param-grid" style="flex-shrink:0;">
-          <div class="td-field-block">
-            <span class="td-field-label">Auto-Inject into Prompt</span>
-            <select class="td-select" id="td-sum-inject">
-              <option value="top" ${st.injectMode === 'top' ? 'selected' : ''}>System (Cache-friendly)</option>
-              <option value="in_chat" ${st.injectMode === 'in_chat' ? 'selected' : ''}>In-Chat (Depth 4)</option>
-              <option value="off" ${st.injectMode === 'off' ? 'selected' : ''}>Off (Notes Only)</option>
-            </select>
-          </div>
-          <div class="td-field-block">
-            <span class="td-field-label">Remind / Auto Every (0 = off)</span>
-            <input type="number" min="0" step="5" class="td-num-input" id="td-sum-remind" value="${cfg.summaryRemindEvery}">
-          </div>
-        </div>
-
-        <div class="td-toggle-row" style="flex-shrink:0;">
-          <div class="td-pop-text">
-            <div class="td-pop-title" style="font-size:12px;">Auto-Summarize (No Hide)</div>
-            <div class="td-pop-sub" style="font-size:10.5px;">Auto-run when new msgs hit threshold above</div>
-          </div>
-          <label class="td-switch">
-            <input type="checkbox" id="td-sum-auto-cb" ${cfg.autoSummarizeEnabled ? 'checked' : ''}>
-            <span class="td-slider"></span>
-          </label>
-        </div>
-
-        <div style="display:flex;justify-content:space-between;gap:6px;margin-top:2px;flex-shrink:0;">
-          <button type="button" class="td-btn" id="td-sum-copy">Copy</button>
-          <button type="button" class="td-btn" id="td-sum-save">Save Changes</button>
         </div>
       </div>
     `;
 
-    // Auto-Hide Controls
+    // Accordion toggles
+    document.getElementById('td-sum-settings-toggle')?.addEventListener('click', () => {
+      document.getElementById('td-sum-settings-acc')?.classList.toggle('open');
+    });
     document.getElementById('td-ah-toggle')?.addEventListener('click', () => {
       document.getElementById('td-ah-acc')?.classList.toggle('open');
     });
+    document.getElementById('td-lb-toggle')?.addEventListener('click', () => {
+      document.getElementById('td-lb-acc')?.classList.toggle('open');
+    });
 
+    // Summary Settings handlers
+    document.getElementById('td-sum-conn')?.addEventListener('change', (e) => {
+      const curr = getConfig();
+      curr.summaryConnectionProfile = e.target.value;
+      saveConfig(curr);
+      notify(e.target.value ? 'Dedicated summary connection saved.' : 'Summary set to use current chat connection.', 'Summary Settings', 'info');
+    });
+    document.getElementById('td-sum-builder')?.addEventListener('change', (e) => {
+      const curr = getConfig();
+      curr.summaryPromptBuilder = e.target.value;
+      saveConfig(curr);
+    });
+    document.getElementById('td-sum-words')?.addEventListener('change', (e) => {
+      const curr = getConfig();
+      curr.summaryTargetWords = Math.max(0, parseInt(e.target.value, 10) || 0);
+      saveConfig(curr);
+    });
+    document.getElementById('td-sum-resptok')?.addEventListener('change', (e) => {
+      const curr = getConfig();
+      curr.summaryResponseTokens = Math.max(0, parseInt(e.target.value, 10) || 0);
+      saveConfig(curr);
+    });
+    document.getElementById('td-sum-maxmsgs')?.addEventListener('change', (e) => {
+      const curr = getConfig();
+      curr.summaryMaxMessages = Math.max(0, parseInt(e.target.value, 10) || 0);
+      saveConfig(curr);
+    });
+    document.getElementById('td-sum-remind')?.addEventListener('change', (e) => {
+      const val = Math.max(0, parseInt(e.target.value, 10) || 0);
+      const curr = getConfig();
+      curr.summaryRemindEvery = val;
+      saveConfig(curr);
+      updateSummaryBadge(false);
+    });
+    document.getElementById('td-sum-wordfreq')?.addEventListener('change', (e) => {
+      const curr = getConfig();
+      curr.summaryUpdateEveryWords = Math.max(0, parseInt(e.target.value, 10) || 0);
+      saveConfig(curr);
+    });
+    document.getElementById('td-sum-auto-cb')?.addEventListener('change', (e) => {
+      const curr = getConfig();
+      curr.autoSummarizeEnabled = e.target.checked;
+      saveConfig(curr);
+      notify(curr.autoSummarizeEnabled ? 'Auto-Summarize ON.' : 'Auto-Summarize OFF.', 'Chat Summary', 'info');
+    });
+    document.getElementById('td-sum-pause-cb')?.addEventListener('change', (e) => {
+      const curr = getConfig();
+      curr.summaryPaused = e.target.checked;
+      saveConfig(curr);
+      notify(curr.summaryPaused ? 'Summary triggers paused.' : 'Summary triggers resumed.', 'Chat Summary', 'info');
+    });
+    document.getElementById('td-sum-nowian-cb')?.addEventListener('change', (e) => {
+      const curr = getConfig();
+      curr.summaryNoWIAN = e.target.checked;
+      saveConfig(curr);
+    });
+
+    // Auto-Hide handlers
     document.getElementById('td-ah-enabled')?.addEventListener('change', (e) => {
       const curr = getConfig();
       curr.autoHideEnabled = e.target.checked;
@@ -2267,14 +2752,12 @@
       notify(`Auto-Hide Context Guard: ${curr.autoHideEnabled ? 'ON' : 'OFF'}`, 'Auto-Hide', 'info');
       renderSummaryPopover();
     });
-
     document.getElementById('td-ah-summarize')?.addEventListener('change', (e) => {
       const curr = getConfig();
       curr.autoHideSummarize = e.target.checked;
       saveConfig(curr);
       renderSummaryPopover();
     });
-
     document.getElementById('td-ah-pct')?.addEventListener('change', (e) => {
       const val = Math.max(40, Math.min(98, parseInt(e.target.value, 10) || 80));
       const curr = getConfig();
@@ -2282,7 +2765,6 @@
       saveConfig(curr);
       e.target.value = val;
     });
-
     document.getElementById('td-ah-keep')?.addEventListener('change', (e) => {
       const val = Math.max(2, Math.min(100, parseInt(e.target.value, 10) || 10));
       const curr = getConfig();
@@ -2290,30 +2772,81 @@
       saveConfig(curr);
       e.target.value = val;
     });
-
     document.getElementById('td-ah-run-now')?.addEventListener('click', (e) => {
       runBatchHide({ summarize: getConfig().autoHideSummarize, silentIfNone: false, btnEl: e.currentTarget });
     });
-
     document.getElementById('td-ah-unhide-all')?.addEventListener('click', () => {
       unhideAllMessages();
     });
 
-    // Summary Controls
+    // Memory Lorebook Builder handlers
+    document.getElementById('td-lb-target')?.addEventListener('change', (e) => {
+      const curr = getConfig();
+      curr.loreBuilderTarget = e.target.value;
+      saveConfig(curr);
+    });
+    document.getElementById('td-lb-tpl-mode')?.addEventListener('change', (e) => {
+      const curr = getConfig();
+      curr.loreBuilderTemplateMode = e.target.value;
+      saveConfig(curr);
+      const wrap = document.getElementById('td-lb-custom-wrap');
+      if (wrap) wrap.style.display = e.target.value === 'custom' ? 'flex' : 'none';
+    });
+    document.getElementById('td-lb-custom-json')?.addEventListener('change', (e) => {
+      const curr = getConfig();
+      curr.loreBuilderCustomTemplate = e.target.value;
+      saveConfig(curr);
+    });
+    document.getElementById('td-lb-file')?.addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const text = String(reader.result || '');
+        try {
+          JSON.parse(text);
+          const curr = getConfig();
+          curr.loreBuilderCustomTemplate = text;
+          saveConfig(curr);
+          const ta = document.getElementById('td-lb-custom-json');
+          if (ta) ta.value = text;
+          notify(`Loaded custom template: ${file.name}`, 'Memory Lorebook', 'success');
+        } catch {
+          notify('Uploaded file is not valid JSON.', 'Memory Lorebook', 'error');
+        }
+      };
+      reader.readAsText(file);
+    });
+    document.getElementById('td-lb-clear-cb')?.addEventListener('change', (e) => {
+      const curr = getConfig();
+      curr.loreBuilderClearSummary = e.target.checked;
+      saveConfig(curr);
+    });
+    document.getElementById('td-lb-autosync-cb')?.addEventListener('change', (e) => {
+      const curr = getConfig();
+      curr.loreBuilderAutoSync = e.target.checked;
+      saveConfig(curr);
+    });
+    document.getElementById('td-lb-run')?.addEventListener('click', (e) => {
+      buildOrUpdateMemoryLorebook({ btnEl: e.currentTarget, silent: false });
+    });
+
+    // Core Summary action handlers
     const fromEl = document.getElementById('td-sum-from');
     const toEl = document.getElementById('td-sum-to');
     const textEl = document.getElementById('td-sum-text');
     const promptInput = document.getElementById('td-sum-prompt-input');
-    const promptBox = document.getElementById('td-sum-prompt-box');
-    const promptCaret = document.getElementById('td-sum-prompt-caret');
 
-    document.getElementById('td-sum-prompt-toggle').addEventListener('click', () => {
-      const isOpen = promptBox.style.display === 'flex';
-      promptBox.style.display = isOpen ? 'none' : 'flex';
-      promptCaret.style.transform = isOpen ? '' : 'rotate(90deg)';
+    document.getElementById('td-sum-restore')?.addEventListener('click', async () => {
+      const currSt = getChatSummaryState();
+      if (!currSt.prevText) return;
+      const swap = textEl.value;
+      await saveChatSummaryState({ text: currSt.prevText, prevText: swap });
+      notify('Previous summary restored.', 'Chat Summary', 'info');
+      renderSummaryPopover();
     });
 
-    document.getElementById('td-sum-prompt-save').addEventListener('click', () => {
+    document.getElementById('td-sum-prompt-save')?.addEventListener('click', () => {
       const val = promptInput.value.trim() || DEFAULT_SUM_INSTRUCTION;
       const curr = getConfig();
       curr.summaryInstruction = val;
@@ -2321,7 +2854,7 @@
       notify('Custom summary prompt saved.', 'Chat Summary', 'success');
     });
 
-    document.getElementById('td-sum-prompt-reset').addEventListener('click', () => {
+    document.getElementById('td-sum-prompt-reset')?.addEventListener('click', () => {
       promptInput.value = DEFAULT_SUM_INSTRUCTION;
       const curr = getConfig();
       curr.summaryInstruction = DEFAULT_SUM_INSTRUCTION;
@@ -2329,15 +2862,15 @@
       notify('Summary prompt reset to default.', 'Chat Summary', 'info');
     });
 
-    document.getElementById('td-sum-q-since').addEventListener('click', () => {
+    document.getElementById('td-sum-q-since')?.addEventListener('click', () => {
       fromEl.value = defaultFrom;
       toEl.value = defaultTo;
     });
-    document.getElementById('td-sum-q-last10').addEventListener('click', () => {
+    document.getElementById('td-sum-q-last10')?.addEventListener('click', () => {
       fromEl.value = Math.max(1, defaultTo - 9);
       toEl.value = defaultTo;
     });
-    document.getElementById('td-sum-q-all').addEventListener('click', () => {
+    document.getElementById('td-sum-q-all')?.addEventListener('click', () => {
       fromEl.value = 1;
       toEl.value = defaultTo;
     });
@@ -2377,7 +2910,11 @@
             : `${header}\n${result}`;
 
         textEl.value = combined;
-        await saveChatSummaryState({ text: combined, lastIdx: Math.max(st.lastIdx ?? -1, t - 1) });
+        await saveChatSummaryState({
+          prevText: st.text || '',
+          text: combined,
+          lastIdx: Math.max(st.lastIdx ?? -1, t - 1),
+        });
         notify(`Summarized messages #${f}–#${t}.`, 'Chat Summary', 'success');
         renderSummaryPopover();
       } catch (err) {
@@ -2388,41 +2925,20 @@
       }
     };
 
-    document.getElementById('td-sum-gen-append').addEventListener('click', () => runSummary('append'));
-    document.getElementById('td-sum-gen-replace').addEventListener('click', () => runSummary('replace'));
+    document.getElementById('td-sum-gen-append')?.addEventListener('click', () => runSummary('append'));
+    document.getElementById('td-sum-gen-replace')?.addEventListener('click', () => runSummary('replace'));
 
-    document.getElementById('td-sum-inject').addEventListener('change', async (e) => {
+    document.getElementById('td-sum-inject')?.addEventListener('change', async (e) => {
       await saveChatSummaryState({ injectMode: e.target.value, text: textEl.value });
       notify(`Summary injection set to: ${e.target.options[e.target.selectedIndex].text}`, 'Chat Summary', 'info');
     });
 
-    document.getElementById('td-sum-remind').addEventListener('change', (e) => {
-      const val = Math.max(0, parseInt(e.target.value, 10) || 0);
-      const curr = getConfig();
-      curr.summaryRemindEvery = val;
-      saveConfig(curr);
-      updateSummaryBadge(false);
-    });
-
-    document.getElementById('td-sum-auto-cb')?.addEventListener('change', (e) => {
-      const curr = getConfig();
-      curr.autoSummarizeEnabled = e.target.checked;
-      saveConfig(curr);
-      notify(
-        curr.autoSummarizeEnabled
-          ? `Auto-Summarize ON (every ${curr.summaryRemindEvery || 20} new msgs).`
-          : 'Auto-Summarize OFF.',
-        'Chat Summary',
-        'info'
-      );
-    });
-
-    document.getElementById('td-sum-save').addEventListener('click', async () => {
-      await saveChatSummaryState({ text: textEl.value });
+    document.getElementById('td-sum-save')?.addEventListener('click', async () => {
+      await saveChatSummaryState({ prevText: st.text || '', text: textEl.value });
       notify('Summary saved.', 'Chat Summary', 'success');
     });
 
-    document.getElementById('td-sum-copy').addEventListener('click', () => {
+    document.getElementById('td-sum-copy')?.addEventListener('click', () => {
       navigator.clipboard?.writeText(textEl.value || '');
       notify('Summary copied to clipboard.', 'Chat Summary', 'info');
     });
@@ -3248,8 +3764,7 @@
         resetCacheSession();
       });
       ctx.eventSource.on(events.MESSAGE_RECEIVED, () => {
-        const currCfg = getConfig();
-        const willAutoSum = currCfg.autoSummarizeEnabled && getUnsummarizedCount() >= Number(currCfg.summaryRemindEvery || 0) && Number(currCfg.summaryRemindEvery || 0) > 0;
+        const willAutoSum = shouldTriggerAutoSummary();
         updateSummaryBadge(true);
         cacheState.providerUsage = extractProviderCacheUsage();
         if (activePopover === 'cache') renderCachePopover();
