@@ -21,6 +21,21 @@
   let navPage = 1;
   let navQuery = '';
 
+  // Context & Cache Analyzer state (per active chat session)
+  let ctxState = {
+    usedTokens: 0,
+    maxTokens: 32768,
+    isExact: false,
+  };
+
+  let cacheState = {
+    prevPrompt: null,
+    currPrompt: null,
+    analysis: null,
+    providerUsage: null,
+    capturedAt: null,
+  };
+
   function getCtx() {
     return SillyTavern.getContext();
   }
@@ -39,6 +54,44 @@
       .replace(/[*_~`#>]/g, '')
       .replace(/\s+/g, ' ')
       .trim();
+  }
+
+  function formatTokens(n) {
+    const num = Math.max(0, Math.round(Number(n) || 0));
+    if (num >= 1000) return `${(num / 1000).toFixed(1).replace(/\.0$/, '')}k`;
+    return String(num);
+  }
+
+  function estimateTokens(text = '') {
+    const len = String(text).length;
+    return len ? Math.ceil(len / 3.8) : 0;
+  }
+
+  async function countTokensSafe(text = '') {
+    const str = String(text || '');
+    if (!str) return 0;
+    const ctx = getCtx();
+    try {
+      if (typeof ctx.getTokenCountAsync === 'function') {
+        const res = await ctx.getTokenCountAsync(str);
+        if (typeof res === 'number' && !Number.isNaN(res)) return res;
+      }
+    } catch {
+      // Fallback to fast heuristic
+    }
+    return estimateTokens(str);
+  }
+
+  function getActiveMaxContext() {
+    const ctx = getCtx();
+    if (typeof ctx.getMaxContextSize === 'function') {
+      const val = Number(ctx.getMaxContextSize());
+      if (val > 0) return val;
+    }
+    const domVal = parseInt(document.getElementById('openai_max_context')?.value || '', 10);
+    if (domVal > 0) return domVal;
+    if (Number(ctx.maxContext) > 0) return Number(ctx.maxContext);
+    return 32768;
   }
 
   function notify(message, title = '', type = 'success') {
@@ -141,6 +194,7 @@
       summaryRemindEvery: 20,
       summaryInstruction: DEFAULT_SUM_INSTRUCTION,
       autocloseEnabled: true,
+      contextBarEnabled: true,
     };
   }
 
@@ -158,6 +212,7 @@
     if (typeof cfg.summaryRemindEvery !== 'number') cfg.summaryRemindEvery = 20;
     if (!cfg.summaryInstruction) cfg.summaryInstruction = DEFAULT_SUM_INSTRUCTION;
     if (typeof cfg.autocloseEnabled !== 'boolean') cfg.autocloseEnabled = true;
+    if (typeof cfg.contextBarEnabled !== 'boolean') cfg.contextBarEnabled = true;
 
     const validIds = new Set(ICON_CATALOG.map(i => i.id));
     cfg.order = cfg.order.filter(id => validIds.has(id));
@@ -182,6 +237,281 @@
     saveConfig(cfg);
   }
 
+  // === Context Usage Bar & Prompt Cache Analyzer ===
+  function normalizePromptMessages(rawChat) {
+    if (!Array.isArray(rawChat)) return [];
+    return rawChat.map((m, idx) => {
+      let content = '';
+      if (typeof m?.content === 'string') {
+        content = m.content;
+      } else if (Array.isArray(m?.content)) {
+        content = m.content
+          .map(part => (typeof part === 'string' ? part : part?.text || '[media]'))
+          .join('\n');
+      } else if (m?.content != null) {
+        content = JSON.stringify(m.content);
+      }
+      return {
+        index: idx,
+        role: String(m?.role || 'unknown'),
+        name: m?.name ? String(m.name) : '',
+        content,
+        tokens: estimateTokens(content),
+      };
+    });
+  }
+
+  function buildDiffSnippet(beforeStr, afterStr) {
+    const a = String(beforeStr || '');
+    const b = String(afterStr || '');
+    const minLen = Math.min(a.length, b.length);
+    let diffPos = 0;
+    while (diffPos < minLen && a[diffPos] === b[diffPos]) diffPos++;
+
+    const start = Math.max(0, diffPos - 36);
+    const slice = (str) => {
+      const prefix = start > 0 ? '…' : '';
+      const body = str.slice(start, diffPos + 88).replace(/\s+/g, ' ').trim();
+      const suffix = str.length > diffPos + 88 ? '…' : '';
+      return (prefix + body + suffix) || '(empty)';
+    };
+
+    return {
+      diffPos,
+      before: slice(a),
+      after: slice(b),
+    };
+  }
+
+  function analyzePromptCache(prev, curr) {
+    const currTotalTokens = curr.reduce((sum, b) => sum + b.tokens, 0);
+
+    if (!prev || !prev.length) {
+      return {
+        status: 'baseline',
+        label: 'Baseline Captured',
+        summary: 'First prompt recorded for this chat. Send another message to measure prefix cache stability.',
+        cachedPct: null,
+        reusableTokens: 0,
+        totalTokens: currTotalTokens,
+        matchedBlocks: curr.length,
+        totalBlocks: curr.length,
+        breakIdx: -1,
+        diff: null,
+      };
+    }
+
+    const minBlocks = Math.min(prev.length, curr.length);
+    let breakIdx = -1;
+    let reusableTokens = 0;
+
+    for (let i = 0; i < minBlocks; i++) {
+      if (prev[i].role === curr[i].role && prev[i].content === curr[i].content) {
+        reusableTokens += curr[i].tokens;
+      } else {
+        breakIdx = i;
+        break;
+      }
+    }
+
+    const prevTotalTokens = Math.max(1, prev.reduce((sum, b) => sum + b.tokens, 0));
+
+    // All previous blocks matched identically at the start
+    if (breakIdx === -1) {
+      if (curr.length >= prev.length) {
+        const pct = Math.min(100, Math.round((reusableTokens / Math.max(1, currTotalTokens)) * 100));
+        return {
+          status: 'healthy',
+          label: 'Prefix Intact',
+          summary: `All ${prev.length} prior blocks matched identically. Only ${curr.length - prev.length} new block(s) appended at the end.`,
+          cachedPct: pct,
+          reusableTokens,
+          totalTokens: currTotalTokens,
+          matchedBlocks: prev.length,
+          totalBlocks: curr.length,
+          breakIdx: -1,
+          diff: null,
+        };
+      } else {
+        // Chat got shorter (delete/swipe/branch)
+        const pct = Math.min(100, Math.round((reusableTokens / prevTotalTokens) * 100));
+        return {
+          status: 'healthy',
+          label: 'Prefix Intact (Shortened)',
+          summary: `Prompt shortened from ${prev.length} to ${curr.length} blocks, but the remaining prefix is intact.`,
+          cachedPct: pct,
+          reusableTokens,
+          totalTokens: currTotalTokens,
+          matchedBlocks: curr.length,
+          totalBlocks: curr.length,
+          breakIdx: -1,
+          diff: null,
+        };
+      }
+    }
+
+    // Partial match inside the breaking block itself
+    const prevBlock = prev[breakIdx];
+    const currBlock = curr[breakIdx];
+    const diff = buildDiffSnippet(prevBlock.content, currBlock.content);
+    if (prevBlock.role === currBlock.role && diff.diffPos > 0) {
+      reusableTokens += estimateTokens(currBlock.content.slice(0, diff.diffPos));
+    }
+
+    const cachedPct = Math.min(100, Math.round((reusableTokens / Math.max(1, currTotalTokens)) * 100));
+
+    // Auto-diagnose cause of break
+    const shifted =
+      (prev[breakIdx + 1] && currBlock.content === prev[breakIdx + 1].content) ||
+      (prev[breakIdx + 2] && currBlock.content === prev[breakIdx + 2].content);
+
+    let status = 'mid';
+    let label = 'Mid-Prompt Change';
+    let summary = `Cache broke at Block #${breakIdx} (${currBlock.role}). An earlier message, Author's Note, or in-chat lore entry changed.`;
+
+    if (shifted) {
+      status = 'rolling';
+      label = 'Rolling Context Cutoff';
+      summary = `Oldest messages shifted out at Block #${breakIdx} because the chat hit your context limit. Summarize earlier messages to reclaim cache hits.`;
+    } else if (currBlock.role === 'system' || breakIdx <= 3 || cachedPct < 35) {
+      status = 'early';
+      label = 'Early Mutation';
+      summary = `Cache broke early at Block #${breakIdx} (${currBlock.role}). Check dynamic macros ({{time}}, {{random}}), newly triggered lorebooks, or summary edits.`;
+    }
+
+    return {
+      status,
+      label,
+      summary,
+      cachedPct,
+      reusableTokens,
+      totalTokens: currTotalTokens,
+      matchedBlocks: breakIdx,
+      totalBlocks: curr.length,
+      breakIdx,
+      breakRole: currBlock.role,
+      prevRole: prevBlock.role,
+      diff,
+    };
+  }
+
+  function extractProviderCacheUsage() {
+    const chat = getCtx().chat || [];
+    for (let i = chat.length - 1; i >= 0; i--) {
+      const extra = chat[i]?.extra;
+      if (!extra || chat[i].is_user) continue;
+      const usage = extra.token_usage || extra.usage || extra.api_usage || extra;
+      const cached =
+        usage?.prompt_tokens_details?.cached_tokens ??
+        usage?.cached_tokens ??
+        usage?.cache_read_input_tokens ??
+        null;
+      const created = usage?.cache_creation_input_tokens ?? null;
+      const promptTokens = usage?.prompt_tokens ?? usage?.input_tokens ?? null;
+
+      if (cached !== null || created !== null) {
+        return {
+          cached: Number(cached || 0),
+          created: created !== null ? Number(created) : null,
+          promptTokens: promptTokens !== null ? Number(promptTokens) : null,
+        };
+      }
+      break;
+    }
+    return null;
+  }
+
+  function renderContextBar() {
+    const bar = document.getElementById('td-ctx-bar');
+    if (!bar) return;
+
+    const cfg = getConfig();
+    if (!cfg.contextBarEnabled) {
+      bar.classList.add('hidden');
+      return;
+    }
+    bar.classList.remove('hidden');
+
+    const max = Math.max(1, getActiveMaxContext());
+    ctxState.maxTokens = max;
+    const used = Math.max(0, ctxState.usedTokens);
+    const pct = Math.min(100, Math.round((used / max) * 100));
+
+    const fill = bar.querySelector('.td-ctx-fill');
+    const text = bar.querySelector('.td-ctx-text');
+    const badge = bar.querySelector('.td-ctx-cache-pill');
+
+    fill.style.width = `${pct}%`;
+    fill.classList.remove('warn', 'danger');
+    if (pct >= 90) fill.classList.add('danger');
+    else if (pct >= 75) fill.classList.add('warn');
+
+    const prefix = ctxState.isExact ? '' : '~';
+    text.textContent = `${prefix}${formatTokens(used)} / ${formatTokens(max)} (${pct}%)`;
+
+    if (cacheState.analysis && cacheState.analysis.cachedPct !== null) {
+      const a = cacheState.analysis;
+      badge.textContent = `Cache ${a.cachedPct}%`;
+      badge.className = `td-ctx-cache-pill ${a.status}`;
+      badge.style.display = 'inline-flex';
+    } else {
+      badge.style.display = 'none';
+    }
+  }
+
+  async function refreshChatTokenEstimate() {
+    const ctx = getCtx();
+    const chat = Array.isArray(ctx.chat) ? ctx.chat : [];
+    const max = getActiveMaxContext();
+    ctxState.maxTokens = max;
+
+    if (!chat.length) {
+      ctxState.usedTokens = 0;
+      ctxState.isExact = false;
+      renderContextBar();
+      return;
+    }
+
+    const joined = chat.map(m => m?.mes || '').join('\n');
+    const tokens = await countTokensSafe(joined);
+    ctxState.usedTokens = Math.min(tokens, max);
+    ctxState.isExact = false;
+    renderContextBar();
+  }
+
+  async function handlePromptReady(eventData) {
+    const rawChat = eventData?.chat;
+    if (!Array.isArray(rawChat) || !rawChat.length) return;
+
+    const snapshot = normalizePromptMessages(rawChat);
+    const joined = snapshot.map(b => b.content).join('\n');
+    const exactTokens = await countTokensSafe(joined);
+
+    cacheState.prevPrompt = cacheState.currPrompt;
+    cacheState.currPrompt = snapshot;
+    cacheState.analysis = analyzePromptCache(cacheState.prevPrompt, cacheState.currPrompt);
+    cacheState.capturedAt = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+    ctxState.usedTokens = exactTokens;
+    ctxState.maxTokens = getActiveMaxContext();
+    ctxState.isExact = true;
+
+    renderContextBar();
+    if (activePopover === 'cache') renderCachePopover();
+  }
+
+  function resetCacheSession() {
+    cacheState = {
+      prevPrompt: null,
+      currPrompt: null,
+      analysis: null,
+      providerUsage: null,
+      capturedAt: null,
+    };
+    refreshChatTokenEstimate();
+    if (activePopover === 'cache') renderCachePopover();
+  }
+
   // === Auto-Close Markdown (Mobile-Safe) ===
   function syncTextarea(el) {
     el.dispatchEvent(new Event('input', { bubbles: true }));
@@ -201,7 +531,6 @@
       const end = el.selectionEnd;
       const val = el.value;
 
-      // Backspace inside empty pair deletes both chars
       if (e.inputType === 'deleteContentBackward' && start === end && start > 0) {
         const prev = val[start - 1];
         const next = val[start];
@@ -220,7 +549,6 @@
       const prev = val[start - 1] || '';
       const next = val[end] || '';
 
-      // 1. Wrap highlighted selection
       if (start !== end && AUTOCLOSE_PAIRS[ch]) {
         e.preventDefault();
         const selected = val.slice(start, end);
@@ -231,7 +559,6 @@
         return;
       }
 
-      // 2. Expand '*' inside '*|*' into '**|**'
       if (ch === '*' && prev === '*' && next === '*') {
         e.preventDefault();
         el.value = val.slice(0, start) + '**' + val.slice(end);
@@ -240,14 +567,12 @@
         return;
       }
 
-      // 3. Skip over closing char if cursor is right before it
       if (AUTOCLOSE_CLOSERS.has(ch) && next === ch && (!AUTOCLOSE_PAIRS[ch] || prev !== ch)) {
         e.preventDefault();
         el.setSelectionRange(start + 1, start + 1);
         return;
       }
 
-      // 4. Insert pair
       if (AUTOCLOSE_PAIRS[ch]) {
         e.preventDefault();
         const close = AUTOCLOSE_PAIRS[ch];
@@ -258,10 +583,13 @@
     });
   }
 
-  function syncAutocloseToggles() {
-    const enabled = Boolean(getConfig().autocloseEnabled);
+  function syncSettingsToggles() {
+    const cfg = getConfig();
     document.querySelectorAll('.td-autoclose-cb').forEach(cb => {
-      cb.checked = enabled;
+      cb.checked = Boolean(cfg.autocloseEnabled);
+    });
+    document.querySelectorAll('.td-ctxbar-cb').forEach(cb => {
+      cb.checked = Boolean(cfg.contextBarEnabled);
     });
   }
 
@@ -487,6 +815,7 @@
     else if (type === 'worldinfo') renderLorebookPopover();
     else if (type === 'presets') renderPresetPopover();
     else if (type === 'summary') renderSummaryPopover();
+    else if (type === 'cache') renderCachePopover();
     else if (type === 'tools') renderToolsPopover();
   }
 
@@ -733,6 +1062,7 @@
     }
     closePopover();
     notify(`${prof.name} (${prof.subtitle})`, 'Connection Switched', 'success');
+    setTimeout(() => renderContextBar(), 250);
   }
 
   function renderConnectionsPopover() {
@@ -1100,7 +1430,7 @@
         <div class="td-field-block" style="flex-shrink:0;">
           <div style="display:flex;justify-content:space-between;align-items:center;">
             <span class="td-field-label">Temperature</span>
-            <span id="td-temp-val" style="font-size:12px;font-weight:600;color:#f8fafc;">${curTemp.toFixed(2)}</span>
+            <span id="td-temp-val" style="font-size:12px;font-weight:600;color:var(--td-text);">${curTemp.toFixed(2)}</span>
           </div>
           <div class="td-range-row">
             <input type="range" id="td-pre-temp" min="0" max="2" step="0.05" value="${curTemp}">
@@ -1143,7 +1473,10 @@
     document.getElementById('td-pre-select')?.addEventListener('change', (e) => {
       if (presetSel) {
         jQuery(presetSel).val(e.target.value).trigger('change');
-        setTimeout(() => renderPresetPopover(), 250);
+        setTimeout(() => {
+          renderContextBar();
+          renderPresetPopover();
+        }, 250);
       }
     });
 
@@ -1157,6 +1490,7 @@
 
     document.getElementById('td-pre-ctx').addEventListener('change', (e) => {
       syncNativeInput(ctxEl, parseInt(e.target.value, 10) || curCtx);
+      setTimeout(() => renderContextBar(), 60);
     });
 
     document.getElementById('td-pre-resp').addEventListener('change', (e) => {
@@ -1250,7 +1584,7 @@
               <span>Custom Summary Prompt</span>
             </span>
           </button>
-          <div id="td-sum-prompt-box" style="display:none;flex-direction:column;gap:6px;padding:6px 8px 8px 8px;border-top:1px solid rgba(255,255,255,0.06);">
+          <div id="td-sum-prompt-box" style="display:none;flex-direction:column;gap:6px;padding:6px 8px 8px 8px;border-top:1px solid var(--td-border-soft);">
             <textarea class="td-summary-area" id="td-sum-prompt-input" style="min-height:86px;" placeholder="Enter your custom summarization instructions...">${escapeHtml(cfg.summaryInstruction)}</textarea>
             <div style="display:flex;justify-content:space-between;gap:6px;">
               <button type="button" class="td-btn" id="td-sum-prompt-reset">Reset Default</button>
@@ -1423,7 +1757,134 @@
     });
   }
 
-  // === 7. Chat Options & Tools Popover ===
+  // === 7. Context & Cache Analyzer Popover ===
+  function renderCachePopover() {
+    const pop = document.getElementById('td-popover');
+    const max = Math.max(1, getActiveMaxContext());
+    const used = Math.max(0, ctxState.usedTokens);
+    const pct = Math.min(100, Math.round((used / max) * 100));
+    const a = cacheState.analysis;
+    const provider = cacheState.providerUsage || extractProviderCacheUsage();
+
+    const fillClass = pct >= 90 ? 'danger' : pct >= 75 ? 'warn' : '';
+
+    let analysisHtml = `
+      <div class="td-pop-empty" style="padding:14px 8px;">
+        No prompt captured yet in this chat.<br>Send or regenerate a reply to inspect prefix cache stability.
+      </div>
+    `;
+
+    if (a) {
+      const pctText = a.cachedPct !== null ? `${a.cachedPct}%` : '—';
+      analysisHtml = `
+        <div class="td-cache-card ${a.status}">
+          <div class="td-cache-card-top">
+            <span class="td-cache-badge ${a.status}">${escapeHtml(a.label)}</span>
+            <span class="td-cache-score">${pctText} prefix</span>
+          </div>
+          <div class="td-cache-desc">${escapeHtml(a.summary)}</div>
+          <div class="td-cache-stats">
+            <span>Blocks matched: <b>${a.matchedBlocks}/${a.totalBlocks}</b></span>
+            <span>Reusable: <b>~${formatTokens(a.reusableTokens)}</b></span>
+          </div>
+        </div>
+      `;
+
+      if (a.breakIdx >= 0 && a.diff) {
+        analysisHtml += `
+          <div class="td-diff-box">
+            <div class="td-diff-head">First Breakpoint · Block #${a.breakIdx} (${escapeHtml(a.breakRole)})</div>
+            <div class="td-diff-row">
+              <span class="td-diff-tag old">Before</span>
+              <span class="td-diff-text">${escapeHtml(a.diff.before)}</span>
+            </div>
+            <div class="td-diff-row">
+              <span class="td-diff-tag new">After</span>
+              <span class="td-diff-text">${escapeHtml(a.diff.after)}</span>
+            </div>
+          </div>
+        `;
+      }
+    }
+
+    const providerHtml = provider
+      ? `
+        <div class="td-toggle-row" style="flex-shrink:0;">
+          <div class="td-pop-text">
+            <div class="td-pop-title" style="font-size:12px;">Provider Reported Cache</div>
+            <div class="td-pop-sub" style="font-size:10.5px;">
+              Read: ${formatTokens(provider.cached)}
+              ${provider.created !== null ? ` · Written: ${formatTokens(provider.created)}` : ''}
+              ${provider.promptTokens ? ` · Prompt: ${formatTokens(provider.promptTokens)}` : ''}
+            </div>
+          </div>
+        </div>
+      `
+      : '';
+
+    const blocks = cacheState.currPrompt || [];
+    const blockListHtml = blocks.length
+      ? `
+        <div class="td-acc" id="td-cache-blocks-acc" style="flex-shrink:0;">
+          <button type="button" class="td-acc-head" id="td-cache-blocks-toggle">
+            <span class="td-acc-head-left">
+              <span class="td-acc-caret">▶</span>
+              <span>Prompt Blocks (${blocks.length})</span>
+            </span>
+            <span class="td-pop-count">${cacheState.capturedAt || ''}</span>
+          </button>
+          <div class="td-acc-body" style="max-height:180px;overflow-y:auto;">
+            ${blocks.map((b, i) => {
+              const isBreak = a && a.breakIdx === i;
+              const isMatched = a && (a.breakIdx === -1 || i < a.breakIdx);
+              const marker = isBreak ? 'break' : isMatched ? 'ok' : 'after';
+              return `
+                <div class="td-block-row ${marker}">
+                  <span class="td-block-idx">#${i}</span>
+                  <span class="td-block-role">${escapeHtml(b.role)}</span>
+                  <span class="td-block-prev">${escapeHtml(stripPreview(b.content).slice(0, 72) || '(empty)')}</span>
+                  <span class="td-block-tok">${formatTokens(b.tokens)}</span>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `
+      : '';
+
+    pop.innerHTML = `
+      <div class="td-pop-header">
+        <span class="td-pop-heading">Context & Cache Analyzer</span>
+        <button type="button" class="td-btn" id="td-cache-reset" style="padding:3px 8px;font-size:10.5px;">Reset Baseline</button>
+      </div>
+      <div class="td-pop-body">
+        <div class="td-field-block" style="flex-shrink:0;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span class="td-field-label">Context Spent (${ctxState.isExact ? 'Last Prompt' : 'Estimated'})</span>
+            <span style="font-size:11.5px;font-weight:600;color:var(--td-text);">${ctxState.isExact ? '' : '~'}${formatTokens(used)} / ${formatTokens(max)} (${pct}%)</span>
+          </div>
+          <div class="td-ctx-track" style="height:6px;">
+            <div class="td-ctx-fill ${fillClass}" style="width:${pct}%;"></div>
+          </div>
+        </div>
+
+        ${analysisHtml}
+        ${providerHtml}
+        ${blockListHtml}
+      </div>
+    `;
+
+    document.getElementById('td-cache-reset')?.addEventListener('click', () => {
+      resetCacheSession();
+      notify('Cache analyzer baseline cleared.', 'Cache Analyzer', 'info');
+    });
+
+    document.getElementById('td-cache-blocks-toggle')?.addEventListener('click', () => {
+      document.getElementById('td-cache-blocks-acc')?.classList.toggle('open');
+    });
+  }
+
+  // === 8. Chat Options & Tools Popover ===
   function renderToolsPopover() {
     const pop = document.getElementById('td-popover');
     const cfg = getConfig();
@@ -1443,6 +1904,17 @@
         <button type="button" class="td-pop-mini-btn" id="td-opt-nav" style="width:100%;flex-shrink:0;">
           <i class="fa-solid fa-list-ul"></i> Message Navigator & Search
         </button>
+
+        <div class="td-toggle-row" style="flex-shrink:0;">
+          <div class="td-pop-text">
+            <div class="td-pop-title" style="font-size:12px;">Context Progress Bar</div>
+            <div class="td-pop-sub" style="font-size:10.5px;">Preset-aware token bar above dock</div>
+          </div>
+          <label class="td-switch">
+            <input type="checkbox" class="td-ctxbar-cb" ${cfg.contextBarEnabled ? 'checked' : ''}>
+            <span class="td-slider"></span>
+          </label>
+        </div>
 
         <div class="td-toggle-row" style="flex-shrink:0;">
           <div class="td-pop-text">
@@ -1484,11 +1956,19 @@
       openCustomizeModal();
     });
 
+    pop.querySelector('.td-ctxbar-cb').addEventListener('change', (e) => {
+      const curr = getConfig();
+      curr.contextBarEnabled = e.target.checked;
+      saveConfig(curr);
+      syncSettingsToggles();
+      renderContextBar();
+    });
+
     pop.querySelector('.td-autoclose-cb').addEventListener('change', (e) => {
       const curr = getConfig();
       curr.autocloseEnabled = e.target.checked;
       saveConfig(curr);
-      syncAutocloseToggles();
+      syncSettingsToggles();
     });
   }
 
@@ -1578,6 +2058,14 @@
       action: () => togglePopover('summary'),
     },
     {
+      id: 'cache',
+      name: 'Cache Analyzer',
+      desc: 'Inspect context usage & where prompt cache breaks',
+      icon: 'fa-solid fa-bolt',
+      enabledByDefault: true,
+      action: () => togglePopover('cache'),
+    },
+    {
       id: 'navigator',
       name: 'Message Navigator',
       desc: 'Browse, search & jump to any message in the current chat',
@@ -1588,7 +2076,7 @@
     {
       id: 'tools',
       name: 'Chat Options',
-      desc: 'Author’s Note, Manage Chats, Auto-Close & Dock Settings',
+      desc: 'Author’s Note, Manage Chats, Context Bar, Auto-Close & Dock Settings',
       icon: 'fa-solid fa-wrench',
       enabledByDefault: true,
       action: () => togglePopover('tools'),
@@ -1721,6 +2209,10 @@
       </div>
       <div class="inline-drawer-content" style="padding: 8px 4px; display: flex; flex-direction: column; gap: 8px;">
         <label class="checkbox_label" style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+          <input type="checkbox" class="td-ctxbar-cb" ${cfg.contextBarEnabled ? 'checked' : ''}>
+          <span>Show Context Usage Progress Bar</span>
+        </label>
+        <label class="checkbox_label" style="display:flex;align-items:center;gap:8px;cursor:pointer;">
           <input type="checkbox" class="td-autoclose-cb" ${cfg.autocloseEnabled ? 'checked' : ''}>
           <span>Auto-Close Markdown ("", **, (), [], \`\`)</span>
         </label>
@@ -1731,11 +2223,19 @@
     `;
     host.appendChild(panel);
 
+    panel.querySelector('.td-ctxbar-cb')?.addEventListener('change', (e) => {
+      const curr = getConfig();
+      curr.contextBarEnabled = e.target.checked;
+      saveConfig(curr);
+      syncSettingsToggles();
+      renderContextBar();
+    });
+
     panel.querySelector('.td-autoclose-cb')?.addEventListener('change', (e) => {
       const curr = getConfig();
       curr.autocloseEnabled = e.target.checked;
       saveConfig(curr);
-      syncAutocloseToggles();
+      syncSettingsToggles();
     });
 
     document.getElementById('td-ext-open-modal')?.addEventListener('click', () => {
@@ -1755,11 +2255,24 @@
     container.id = 'td-container';
     container.innerHTML = `
       <div id="td-popover"></div>
+      <button type="button" id="td-ctx-bar" title="Open Context & Cache Analyzer">
+        <div class="td-ctx-track"><div class="td-ctx-fill"></div></div>
+        <div class="td-ctx-meta">
+          <span class="td-ctx-text">~0 / 32.8k (0%)</span>
+          <span class="td-ctx-cache-pill" style="display:none;"></span>
+        </div>
+      </button>
       <div id="td-dock">
         <div id="td-dock-icons"></div>
       </div>
     `;
     sendForm.parentNode.insertBefore(container, sendForm);
+
+    document.getElementById('td-ctx-bar').addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      togglePopover('cache');
+    });
 
     // Customize Modal
     const backdrop = document.createElement('div');
@@ -1877,14 +2390,27 @@
       const fresh = getDefaultConfig();
       saveConfig(fresh);
       renderDock();
-      syncAutocloseToggles();
+      syncSettingsToggles();
+      renderContextBar();
       renderModalList(document.getElementById('td-search')?.value || '');
+    });
+
+    // Watch native preset / context inputs so the bar reacts immediately
+    document.getElementById('settings_preset_openai')?.addEventListener('change', () => {
+      setTimeout(() => renderContextBar(), 200);
+    });
+    document.getElementById('openai_max_context')?.addEventListener('change', () => {
+      renderContextBar();
+    });
+    document.getElementById('openai_max_context')?.addEventListener('input', () => {
+      renderContextBar();
     });
 
     renderDock();
     mountExtensionSettings();
     bindAutoclose();
     syncSummaryInjection();
+    refreshChatTokenEstimate();
 
     const ctx = getCtx();
     const events = ctx.eventTypes || ctx.event_types;
@@ -1893,13 +2419,22 @@
         syncSummaryInjection();
         updateSummaryBadge(false);
         closeMessageNavigator();
+        resetCacheSession();
       });
       ctx.eventSource.on(events.MESSAGE_RECEIVED, () => {
         updateSummaryBadge(true);
+        cacheState.providerUsage = extractProviderCacheUsage();
+        if (activePopover === 'cache') renderCachePopover();
       });
       ctx.eventSource.on(events.MESSAGE_DELETED, () => {
         updateSummaryBadge(false);
+        refreshChatTokenEstimate();
       });
+      if (events.CHAT_COMPLETION_PROMPT_READY) {
+        ctx.eventSource.on(events.CHAT_COMPLETION_PROMPT_READY, (data) => {
+          handlePromptReady(data);
+        });
+      }
     }
   }
 
