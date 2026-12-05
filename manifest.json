@@ -1,0 +1,12 @@
+{
+  "display_name": "TypeDeck",
+  "loading_order": 50,
+  "requires": [],
+  "optional": [],
+  "js": "index.js",
+  "css": "style.css",
+  "author": "rottenpalate",
+  "version": "1.0.0",
+  "homePage": "https://github.com/rottenpalate/rail-1",
+  "auto_update": true
+}
