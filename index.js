@@ -20,6 +20,7 @@
   let autocloseBound = false;
   let navPage = 1;
   let navQuery = '';
+  let ttlTimerHandle = null;
 
   // Context & Cache Analyzer state (per active chat session)
   let ctxState = {
@@ -34,6 +35,7 @@
     analysis: null,
     providerUsage: null,
     capturedAt: null,
+    lastActivityAt: null,
   };
 
   function getCtx() {
@@ -283,6 +285,49 @@
     };
   }
 
+  function buildFixAdvice(status, breakIdx, breakRole, diff, prev, curr) {
+    const tips = [];
+    const combinedDiff = `${diff?.before || ''} ${diff?.after || ''}`;
+    const hasTimeOrDate =
+      /\b\d{1,2}:\d{2}(:\d{2})?\b/.test(combinedDiff) ||
+      /\b(mon|tue|wed|thu|fri|sat|sun|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\b/i.test(combinedDiff) ||
+      /\b\d{4}-\d{2}-\d{2}\b/.test(combinedDiff);
+
+    if (status === 'healthy') {
+      return ['Prefix is clean. Keep volatile lorebooks/Author’s Note near Depth 1–2 and avoid editing top system prompts mid-scene.'];
+    }
+    if (status === 'baseline') {
+      return ['Send one more reply to compare turns, or use the Cache Simulator below right now.'];
+    }
+    if (status === 'rolling') {
+      tips.push('Your chat exceeded Context Size, pushing the oldest message off the top and shifting every block after it.');
+      tips.push('Fix: Open Chat Summary → summarize older messages (System / Cache-friendly), or raise Context Size in Quick Preset.');
+      return tips;
+    }
+    if (hasTimeOrDate) {
+      tips.push('Dynamic timestamp/date detected in the changed text.');
+      tips.push('Fix: Remove {{time}}, {{date}}, {{weekday}}, or {{idle_duration}} from your System Prompt/Card, or move them to Depth 0–1.');
+    }
+    if (breakRole === 'system' && breakIdx === 0) {
+      tips.push('The very first System Prompt block changed, busting 100% of the cache.');
+      tips.push('Fix: Avoid toggling top Prompt Manager blocks mid-session and remove {{random}} / {{roll}} macros from your main prompt.');
+    } else if (breakRole === 'system' && breakIdx > 0) {
+      tips.push(`System injection at Block #${breakIdx} changed (likely a Lorebook entry, Author's Note, or Story Summary).`);
+      tips.push('Fix: Move frequently-triggering Lorebooks and Author’s Note to In-Chat Depth 1–2, and only update Chat Summary every 15–20+ turns.');
+    } else if (prev && curr && prev.length !== curr.length && breakIdx < prev.length - 1) {
+      tips.push('A block was inserted or removed mid-prompt (often a keyword-triggered Lorebook entry).');
+      tips.push('Fix: Set dynamic Lorebook entries to Depth 1–2 instead of Before/After Char Defs so they do not invalidate older chat history.');
+    } else if (breakRole === 'user' || breakRole === 'assistant') {
+      tips.push(`Earlier chat message at Block #${breakIdx} was edited, swiped, or deleted.`);
+      tips.push('Fix: Normal if intentional—your next reply will re-establish the cached prefix from this point forward.');
+    }
+
+    if (!tips.length) {
+      tips.push('Keep static instructions at the top and move any changing blocks (Author’s Note, dynamic lore, OOC) as close to the bottom as possible.');
+    }
+    return tips;
+  }
+
   function analyzePromptCache(prev, curr) {
     const currTotalTokens = curr.reduce((sum, b) => sum + b.tokens, 0);
 
@@ -291,6 +336,7 @@
         status: 'baseline',
         label: 'Baseline Captured',
         summary: 'First prompt recorded for this chat. Send another message to measure prefix cache stability.',
+        fixes: buildFixAdvice('baseline'),
         cachedPct: null,
         reusableTokens: 0,
         totalTokens: currTotalTokens,
@@ -316,7 +362,6 @@
 
     const prevTotalTokens = Math.max(1, prev.reduce((sum, b) => sum + b.tokens, 0));
 
-    // All previous blocks matched identically at the start
     if (breakIdx === -1) {
       if (curr.length >= prev.length) {
         const pct = Math.min(100, Math.round((reusableTokens / Math.max(1, currTotalTokens)) * 100));
@@ -324,6 +369,7 @@
           status: 'healthy',
           label: 'Prefix Intact',
           summary: `All ${prev.length} prior blocks matched identically. Only ${curr.length - prev.length} new block(s) appended at the end.`,
+          fixes: buildFixAdvice('healthy'),
           cachedPct: pct,
           reusableTokens,
           totalTokens: currTotalTokens,
@@ -333,12 +379,12 @@
           diff: null,
         };
       } else {
-        // Chat got shorter (delete/swipe/branch)
         const pct = Math.min(100, Math.round((reusableTokens / prevTotalTokens) * 100));
         return {
           status: 'healthy',
           label: 'Prefix Intact (Shortened)',
           summary: `Prompt shortened from ${prev.length} to ${curr.length} blocks, but the remaining prefix is intact.`,
+          fixes: buildFixAdvice('healthy'),
           cachedPct: pct,
           reusableTokens,
           totalTokens: currTotalTokens,
@@ -350,7 +396,6 @@
       }
     }
 
-    // Partial match inside the breaking block itself
     const prevBlock = prev[breakIdx];
     const currBlock = curr[breakIdx];
     const diff = buildDiffSnippet(prevBlock.content, currBlock.content);
@@ -360,7 +405,6 @@
 
     const cachedPct = Math.min(100, Math.round((reusableTokens / Math.max(1, currTotalTokens)) * 100));
 
-    // Auto-diagnose cause of break
     const shifted =
       (prev[breakIdx + 1] && currBlock.content === prev[breakIdx + 1].content) ||
       (prev[breakIdx + 2] && currBlock.content === prev[breakIdx + 2].content);
@@ -372,17 +416,18 @@
     if (shifted) {
       status = 'rolling';
       label = 'Rolling Context Cutoff';
-      summary = `Oldest messages shifted out at Block #${breakIdx} because the chat hit your context limit. Summarize earlier messages to reclaim cache hits.`;
+      summary = `Oldest messages shifted out at Block #${breakIdx} because the chat hit your context limit.`;
     } else if (currBlock.role === 'system' || breakIdx <= 3 || cachedPct < 35) {
       status = 'early';
       label = 'Early Mutation';
-      summary = `Cache broke early at Block #${breakIdx} (${currBlock.role}). Check dynamic macros ({{time}}, {{random}}), newly triggered lorebooks, or summary edits.`;
+      summary = `Cache broke early at Block #${breakIdx} (${currBlock.role}), invalidating ${100 - cachedPct}% of the prompt.`;
     }
 
     return {
       status,
       label,
       summary,
+      fixes: buildFixAdvice(status, breakIdx, currBlock.role, diff, prev, curr),
       cachedPct,
       reusableTokens,
       totalTokens: currTotalTokens,
@@ -393,6 +438,141 @@
       prevRole: prevBlock.role,
       diff,
     };
+  }
+
+  function getSimBaseBlocks() {
+    if (cacheState.currPrompt && cacheState.currPrompt.length) {
+      return cacheState.currPrompt;
+    }
+    const chat = getCtx().chat || [];
+    const blocks = [{ index: 0, role: 'system', content: 'System + Card', tokens: 1200 }];
+    chat.forEach((m, i) => {
+      blocks.push({
+        index: i + 1,
+        role: m?.is_user ? 'user' : 'assistant',
+        content: String(m?.mes || ''),
+        tokens: Math.max(12, estimateTokens(m?.mes || '')),
+      });
+    });
+    return blocks;
+  }
+
+  function runCacheSimulation(scenario, extraTokens = 350) {
+    const blocks = getSimBaseBlocks();
+    const maxCtx = Math.max(1024, getActiveMaxContext());
+    const total = blocks.reduce((s, b) => s + b.tokens, 0);
+    const add = Math.max(50, Number(extraTokens) || 350);
+
+    const avgTurnTokens = Math.max(220, Math.round((total / Math.max(1, blocks.length)) * 2));
+    const remainingTokens = Math.max(0, maxCtx - total);
+    const turnsUntilCutoff = Math.floor(remainingTokens / avgTurnTokens);
+
+    let reused = total;
+    let newTotal = total + add;
+    let note = '';
+    let level = 'healthy';
+
+    if (scenario === 'next_turn') {
+      if (total + add > maxCtx) {
+        reused = blocks[0]?.role === 'system' ? blocks[0].tokens : 0;
+        newTotal = maxCtx;
+        level = 'rolling';
+        note = 'Next turn will cross your Context Size and trigger a rolling cutoff—oldest messages will drop off and break chat cache.';
+      } else {
+        reused = total;
+        newTotal = total + add;
+        level = 'healthy';
+        note = `Clean append. ~${turnsUntilCutoff} turn(s) remaining before rolling cutoff hits ${formatTokens(maxCtx)}.`;
+      }
+    } else if (scenario === 'inject_top') {
+      reused = Math.min(blocks[0]?.tokens || 0, Math.round(total * 0.12));
+      newTotal = total + add;
+      level = 'early';
+      note = 'Inserting/changing a lorebook or summary near the top invalidates almost the entire chat history below it.';
+    } else if (scenario === 'inject_depth4') {
+      const cut = Math.max(1, blocks.length - 4);
+      reused = blocks.slice(0, cut).reduce((s, b) => s + b.tokens, 0);
+      newTotal = total + add;
+      level = reused / Math.max(1, newTotal) >= 0.7 ? 'healthy' : 'mid';
+      note = 'Depth 4 preserves most of your chat history while keeping instructions close to the latest turn.';
+    } else if (scenario === 'inject_depth1') {
+      const cut = Math.max(1, blocks.length - 1);
+      reused = blocks.slice(0, cut).reduce((s, b) => s + b.tokens, 0);
+      newTotal = total + add;
+      level = 'healthy';
+      note = 'Depth 1 is the most cache-friendly spot for Author’s Note, OOC, and volatile lorebooks.';
+    } else if (scenario === 'edit_mid') {
+      const mid = Math.floor(blocks.length / 2);
+      reused = blocks.slice(0, mid).reduce((s, b) => s + b.tokens, 0);
+      newTotal = total;
+      level = 'mid';
+      note = `Editing around message #${mid} invalidates the second half of the chat for one turn.`;
+    }
+
+    const hitPct = Math.min(100, Math.max(0, Math.round((reused / Math.max(1, newTotal)) * 100)));
+    const reprocessed = Math.max(0, newTotal - reused);
+
+    return { hitPct, reused, reprocessed, newTotal, turnsUntilCutoff, level, note };
+  }
+
+  function getTtlStatus() {
+    const TTL_MS = 5 * 60 * 1000;
+    if (!cacheState.lastActivityAt) {
+      return { active: false, text: 'Idle (no prompt sent yet)', cold: true };
+    }
+    const elapsed = Date.now() - cacheState.lastActivityAt;
+    const left = TTL_MS - elapsed;
+    if (left <= 0) {
+      return { active: false, text: 'Likely expired (>5m idle)', cold: true };
+    }
+    const mins = Math.floor(left / 60000);
+    const secs = Math.floor((left % 60000) / 1000);
+    return {
+      active: true,
+      text: `Warm (~${mins}:${String(secs).padStart(2, '0')} left)`,
+      cold: left < 45000,
+    };
+  }
+
+  async function warmPromptCache(btnEl) {
+    const ctx = getCtx();
+    if (!ctx.chat || !ctx.chat.length) {
+      notify('Open a chat with at least one message first.', 'Cache Warmer', 'warning');
+      return;
+    }
+
+    const prevText = btnEl?.textContent || '🔥 Warm (1 tok)';
+    if (btnEl) {
+      btnEl.disabled = true;
+      btnEl.textContent = 'Warming...';
+    }
+
+    try {
+      if (typeof ctx.generateQuietPrompt === 'function') {
+        try {
+          await ctx.generateQuietPrompt({
+            quietPrompt: '.',
+            quietToLoud: false,
+            skipWIAN: false,
+            responseLength: 1,
+          });
+        } catch {
+          await ctx.generateQuietPrompt('.', false, false);
+        }
+        cacheState.lastActivityAt = Date.now();
+        notify('Prompt prefix warmed (1-token ping complete).', 'Cache Warmer', 'success');
+      } else {
+        throw new Error('Quiet generation API unavailable in this ST version.');
+      }
+    } catch (err) {
+      notify(err?.message || 'Cache warm failed.', 'Cache Warmer', 'error');
+    } finally {
+      if (btnEl) {
+        btnEl.disabled = false;
+        btnEl.textContent = prevText;
+      }
+      if (activePopover === 'cache') renderCachePopover();
+    }
   }
 
   function extractProviderCacheUsage() {
@@ -491,6 +671,7 @@
     cacheState.currPrompt = snapshot;
     cacheState.analysis = analyzePromptCache(cacheState.prevPrompt, cacheState.currPrompt);
     cacheState.capturedAt = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    cacheState.lastActivityAt = Date.now();
 
     ctxState.usedTokens = exactTokens;
     ctxState.maxTokens = getActiveMaxContext();
@@ -507,6 +688,7 @@
       analysis: null,
       providerUsage: null,
       capturedAt: null,
+      lastActivityAt: null,
     };
     refreshChatTokenEstimate();
     if (activePopover === 'cache') renderCachePopover();
@@ -788,6 +970,7 @@
 
   function closePopover() {
     activePopover = null;
+    clearInterval(ttlTimerHandle);
     const pop = document.getElementById('td-popover');
     if (pop) {
       pop.classList.remove('open');
@@ -802,6 +985,7 @@
       return;
     }
     activePopover = type;
+    clearInterval(ttlTimerHandle);
     document.querySelectorAll('.td-icon-btn.active').forEach(b => b.classList.remove('active'));
     document.querySelector(`.td-icon-btn[data-id="${type}"]`)?.classList.add('active');
 
@@ -1760,22 +1944,29 @@
   // === 7. Context & Cache Analyzer Popover ===
   function renderCachePopover() {
     const pop = document.getElementById('td-popover');
+    if (!pop) return;
+
     const max = Math.max(1, getActiveMaxContext());
     const used = Math.max(0, ctxState.usedTokens);
     const pct = Math.min(100, Math.round((used / max) * 100));
     const a = cacheState.analysis;
     const provider = cacheState.providerUsage || extractProviderCacheUsage();
+    const ttl = getTtlStatus();
 
     const fillClass = pct >= 90 ? 'danger' : pct >= 75 ? 'warn' : '';
 
     let analysisHtml = `
-      <div class="td-pop-empty" style="padding:14px 8px;">
-        No prompt captured yet in this chat.<br>Send or regenerate a reply to inspect prefix cache stability.
+      <div class="td-pop-empty" style="padding:10px 8px;">
+        No prompt captured yet in this chat.<br>Send a reply to inspect live cache breaks, or test below with the Simulator.
       </div>
     `;
 
     if (a) {
       const pctText = a.cachedPct !== null ? `${a.cachedPct}%` : '—';
+      const fixesHtml = (a.fixes || []).length
+        ? `<div class="td-fix-list">${a.fixes.map(f => `<div class="td-fix-item">• ${escapeHtml(f)}</div>`).join('')}</div>`
+        : '';
+
       analysisHtml = `
         <div class="td-cache-card ${a.status}">
           <div class="td-cache-card-top">
@@ -1783,6 +1974,7 @@
             <span class="td-cache-score">${pctText} prefix</span>
           </div>
           <div class="td-cache-desc">${escapeHtml(a.summary)}</div>
+          ${fixesHtml}
           <div class="td-cache-stats">
             <span>Blocks matched: <b>${a.matchedBlocks}/${a.totalBlocks}</b></span>
             <span>Reusable: <b>~${formatTokens(a.reusableTokens)}</b></span>
@@ -1833,7 +2025,7 @@
             </span>
             <span class="td-pop-count">${cacheState.capturedAt || ''}</span>
           </button>
-          <div class="td-acc-body" style="max-height:180px;overflow-y:auto;">
+          <div class="td-acc-body" style="max-height:160px;overflow-y:auto;">
             ${blocks.map((b, i) => {
               const isBreak = a && a.breakIdx === i;
               const isMatched = a && (a.breakIdx === -1 || i < a.breakIdx);
@@ -1855,7 +2047,7 @@
     pop.innerHTML = `
       <div class="td-pop-header">
         <span class="td-pop-heading">Context & Cache Analyzer</span>
-        <button type="button" class="td-btn" id="td-cache-reset" style="padding:3px 8px;font-size:10.5px;">Reset Baseline</button>
+        <button type="button" class="td-btn" id="td-cache-reset" style="padding:3px 8px;font-size:10.5px;">Reset</button>
       </div>
       <div class="td-pop-body">
         <div class="td-field-block" style="flex-shrink:0;">
@@ -1868,8 +2060,47 @@
           </div>
         </div>
 
+        <div class="td-warm-row" style="flex-shrink:0;">
+          <div class="td-pop-text">
+            <div class="td-pop-title" style="font-size:12px;">Cache Warmer</div>
+            <div class="td-pop-sub" id="td-ttl-text" style="font-size:10.5px;${ttl.cold ? 'color:#fcd34d;' : ''}">${escapeHtml(ttl.text)}</div>
+          </div>
+          <button type="button" class="td-btn done" id="td-warm-btn" style="padding:5px 10px;font-size:11px;flex-shrink:0;" title="Sends a 1-token quiet ping to refresh provider cache TTL (counts as 1 API request)">
+            🔥 Warm (1 tok)
+          </button>
+        </div>
+
         ${analysisHtml}
         ${providerHtml}
+
+        <div class="td-acc" id="td-sim-acc" style="flex-shrink:0;">
+          <button type="button" class="td-acc-head" id="td-sim-toggle">
+            <span class="td-acc-head-left">
+              <span class="td-acc-caret">▶</span>
+              <span>Cache Simulator (0 API cost)</span>
+            </span>
+          </button>
+          <div class="td-acc-body" id="td-sim-body">
+            <div class="td-param-grid">
+              <div class="td-field-block">
+                <span class="td-field-label">Scenario</span>
+                <select class="td-select" id="td-sim-scenario">
+                  <option value="next_turn">Next Turn (Append)</option>
+                  <option value="inject_depth1">Lore / AN at Depth 1</option>
+                  <option value="inject_depth4">Lore / AN at Depth 4</option>
+                  <option value="inject_top">Lore / Summary at Top</option>
+                  <option value="edit_mid">Edit Mid-Chat Msg</option>
+                </select>
+              </div>
+              <div class="td-field-block">
+                <span class="td-field-label">Added Tokens</span>
+                <input type="number" min="50" step="50" class="td-num-input" id="td-sim-tokens" value="350">
+              </div>
+            </div>
+            <div id="td-sim-output"></div>
+          </div>
+        </div>
+
         ${blockListHtml}
       </div>
     `;
@@ -1879,9 +2110,57 @@
       notify('Cache analyzer baseline cleared.', 'Cache Analyzer', 'info');
     });
 
+    document.getElementById('td-warm-btn')?.addEventListener('click', (e) => {
+      warmPromptCache(e.currentTarget);
+    });
+
     document.getElementById('td-cache-blocks-toggle')?.addEventListener('click', () => {
       document.getElementById('td-cache-blocks-acc')?.classList.toggle('open');
     });
+
+    const simAcc = document.getElementById('td-sim-acc');
+    const simScenario = document.getElementById('td-sim-scenario');
+    const simTokens = document.getElementById('td-sim-tokens');
+    const simOutput = document.getElementById('td-sim-output');
+
+    const drawSim = () => {
+      if (!simOutput) return;
+      const res = runCacheSimulation(simScenario.value, parseInt(simTokens.value, 10) || 350);
+      simOutput.innerHTML = `
+        <div class="td-sim-result ${res.level}">
+          <div class="td-cache-card-top">
+            <span class="td-cache-badge ${res.level}">Projected Hit: ${res.hitPct}%</span>
+            <span style="font-size:10.5px;color:var(--td-muted);">~${res.turnsUntilCutoff} turns to cutoff</span>
+          </div>
+          <div class="td-cache-desc">${escapeHtml(res.note)}</div>
+          <div class="td-cache-stats">
+            <span>Cached: <b>~${formatTokens(res.reused)}</b></span>
+            <span>Re-processed: <b>~${formatTokens(res.reprocessed)}</b></span>
+          </div>
+        </div>
+      `;
+    };
+
+    document.getElementById('td-sim-toggle')?.addEventListener('click', () => {
+      simAcc?.classList.toggle('open');
+      if (simAcc?.classList.contains('open')) drawSim();
+    });
+
+    simScenario?.addEventListener('change', drawSim);
+    simTokens?.addEventListener('input', drawSim);
+
+    clearInterval(ttlTimerHandle);
+    ttlTimerHandle = setInterval(() => {
+      if (activePopover !== 'cache') {
+        clearInterval(ttlTimerHandle);
+        return;
+      }
+      const el = document.getElementById('td-ttl-text');
+      if (!el) return;
+      const t = getTtlStatus();
+      el.textContent = t.text;
+      el.style.color = t.cold ? '#fcd34d' : '';
+    }, 1000);
   }
 
   // === 8. Chat Options & Tools Popover ===
@@ -2060,7 +2339,7 @@
     {
       id: 'cache',
       name: 'Cache Analyzer',
-      desc: 'Inspect context usage & where prompt cache breaks',
+      desc: 'Inspect context usage, cache breaks, warmer & simulator',
       icon: 'fa-solid fa-bolt',
       enabledByDefault: true,
       action: () => togglePopover('cache'),
