@@ -3624,6 +3624,178 @@
     });
   }
 
+  // === Ryse-Style Context Breakdown & Similar Prompt Detector ===
+  function getEnabledPresetPromptsList() {
+    const ctx = getCtx();
+    const oai = ctx.chatCompletionSettings;
+    if (!oai || !Array.isArray(oai.prompts)) return [];
+
+    const byId = new Map(oai.prompts.map(p => [p.identifier, p]));
+    const orders = Array.isArray(oai.prompt_order) ? oai.prompt_order : [];
+    const activeOrderObj =
+      orders.find(o => Number(o?.character_id) === 100001) ||
+      orders.find(o => Number(o?.character_id) === 100000) ||
+      orders[0];
+    const orderList = Array.isArray(activeOrderObj?.order) ? activeOrderObj.order : [];
+
+    if (orderList.length) {
+      return orderList
+        .filter(e => e && e.enabled !== false)
+        .map(e => byId.get(e.identifier))
+        .filter(p => p && !p.marker && String(p.content || '').trim().length > 0);
+    }
+
+    return oai.prompts.filter(
+      p => p && !p.marker && p.enabled !== false && String(p.content || '').trim().length > 0
+    );
+  }
+
+  function computeContextBreakdown() {
+    const ctx = getCtx();
+    const max = Math.max(1, getActiveMaxContext());
+
+    // 1. System / Preset prompts
+    const enabledPrompts = getEnabledPresetPromptsList();
+    const systemTokens = enabledPrompts.reduce((sum, p) => sum + estimateTokens(p.content || ''), 0);
+
+    // 2. Character Card
+    const ch = ctx.characters?.[ctx.characterId];
+    const d = ch?.data || {};
+    const cardParts = [
+      ch?.description || d.description || '',
+      ch?.personality || d.personality || '',
+      ch?.scenario || d.scenario || '',
+      ch?.mes_example || d.mes_example || '',
+      d.system_prompt || '',
+      d.post_history_instructions || '',
+    ].filter(Boolean);
+    const cardTokens = cardParts.reduce((sum, t) => sum + estimateTokens(t), 0);
+
+    // 3. Persona
+    const activeAvatar =
+      ctx.userAvatar ||
+      document.querySelector('#user_avatar_block .avatar-container.selected')?.getAttribute('data-avatar-id') ||
+      '';
+    const personaDesc = ctx.powerUserSettings?.persona_descriptions?.[activeAvatar]?.description || '';
+    const personaTokens = estimateTokens(personaDesc);
+
+    // 4. Summary & Author's Note
+    const sumState = getChatSummaryState();
+    const sumText = sumState.injectMode !== 'off' ? (sumState.text || '') : '';
+    const anText = ctx.chatMetadata?.note_prompt || '';
+    const notesTokens = estimateTokens(sumText) + estimateTokens(anText);
+
+    // 5. Chat History (visible messages only)
+    const chat = Array.isArray(ctx.chat) ? ctx.chat : [];
+    const chatTokens = chat
+      .filter(m => m && !m.is_system)
+      .reduce((sum, m) => sum + estimateTokens(m.mes || ''), 0);
+
+    const knownTotal = systemTokens + cardTokens + personaTokens + notesTokens + chatTokens;
+
+    // 6. Lorebooks / WI / Overhead (derived from exact prompt if captured)
+    const loreTokens = ctxState.isExact
+      ? Math.max(0, ctxState.usedTokens - knownTotal)
+      : 0;
+
+    const totalUsed = ctxState.isExact ? Math.max(ctxState.usedTokens, knownTotal) : knownTotal;
+    const freeTokens = Math.max(0, max - totalUsed);
+
+    const segments = [
+      { id: 'system', label: 'System / Preset', tokens: systemTokens, color: '#60a5fa' },
+      { id: 'card', label: 'Character Card', tokens: cardTokens, color: '#c084fc' },
+      { id: 'persona', label: 'Persona', tokens: personaTokens, color: '#f472b6' },
+      { id: 'lore', label: 'Lorebooks / WI', tokens: loreTokens, color: '#34d399' },
+      { id: 'notes', label: "Summary & AN", tokens: notesTokens, color: '#fbbf24' },
+      { id: 'chat', label: 'Chat History', tokens: chatTokens, color: '#fb923c' },
+    ];
+
+    return { max, totalUsed, freeTokens, segments };
+  }
+
+  const SIM_STOPWORDS = new Set([
+    'the','and','for','that','with','this','from','your','you','are','not','but','have','will','can','all','any',
+    'into','only','must','should','always','never','they','them','their','there','when','what','where','which',
+    'who','how','about','more','some','such','than','then','also','just','like','make','use','using','char','user',
+  ]);
+
+  function buildSimilarityProfile(text) {
+    const cleaned = String(text || '')
+      .toLowerCase()
+      .replace(/\{\{[^}]+\}\}/g, ' ')
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    const rawWords = cleaned.split(' ').filter(w => w.length >= 3 && !SIM_STOPWORDS.has(w));
+    const wordSet = new Set(rawWords);
+    const bigrams = new Set();
+    for (let i = 0; i < rawWords.length - 1; i++) {
+      bigrams.add(`${rawWords[i]} ${rawWords[i + 1]}`);
+    }
+    return { wordSet, bigrams, count: rawWords.length };
+  }
+
+  function computePromptSimilarity(profA, profB) {
+    if (profA.count < 5 || profB.count < 5) return 0;
+
+    let wordInter = 0;
+    const [smallerW, largerW] = profA.wordSet.size <= profB.wordSet.size
+      ? [profA.wordSet, profB.wordSet]
+      : [profB.wordSet, profA.wordSet];
+    for (const w of smallerW) {
+      if (largerW.has(w)) wordInter++;
+    }
+    const wordUnion = profA.wordSet.size + profB.wordSet.size - wordInter;
+    const wordJaccard = wordUnion > 0 ? wordInter / wordUnion : 0;
+    const wordOverlap = smallerW.size > 0 ? wordInter / smallerW.size : 0;
+
+    let biInter = 0;
+    if (profA.bigrams.size > 0 && profB.bigrams.size > 0) {
+      const [smallB, largeB] = profA.bigrams.size <= profB.bigrams.size
+        ? [profA.bigrams, profB.bigrams]
+        : [profB.bigrams, profA.bigrams];
+      for (const b of smallB) {
+        if (largeB.has(b)) biInter++;
+      }
+    }
+    const minBi = Math.min(profA.bigrams.size, profB.bigrams.size);
+    const biOverlap = minBi > 0 ? biInter / minBi : 0;
+
+    // Blend Jaccard + containment overlap so both near-dupes and subset-dupes are caught
+    return Math.max(wordJaccard, wordOverlap * 0.65 + biOverlap * 0.35);
+  }
+
+  function detectSimilarPrompts(threshold = 0.45) {
+    const prompts = getEnabledPresetPromptsList()
+      .filter(p => String(p.content || '').trim().length >= 40)
+      .map(p => ({
+        prompt: p,
+        name: String(p.name || p.identifier || 'Unnamed Prompt').trim(),
+        preview: stripPreview(p.content || '').slice(0, 75),
+        tokens: estimateTokens(p.content || ''),
+        profile: buildSimilarityProfile(p.content || ''),
+      }))
+      .filter(item => item.profile.count >= 6);
+
+    const matches = [];
+    for (let i = 0; i < prompts.length; i++) {
+      for (let j = i + 1; j < prompts.length; j++) {
+        const score = computePromptSimilarity(prompts[i].profile, prompts[j].profile);
+        if (score >= threshold) {
+          matches.push({
+            a: prompts[i],
+            b: prompts[j],
+            pct: Math.min(100, Math.round(score * 100)),
+          });
+        }
+      }
+    }
+
+    matches.sort((x, y) => y.pct - x.pct);
+    return matches.slice(0, 12);
+  }
+
   // === 7. Context & Cache Analyzer Popover (Tap-to-Fix + Mobile-Wrapped) ===
   function renderCachePopover() {
     const pop = document.getElementById('td-popover');
@@ -3636,6 +3808,8 @@
     const provider = cacheState.providerUsage || extractProviderCacheUsage();
     const ttl = getTtlStatus();
     const blocks = cacheState.currPrompt || [];
+    const breakdown = computeContextBreakdown();
+    const similarPrompts = detectSimilarPrompts(0.45);
 
     const fillClass = pct >= 90 ? 'danger' : pct >= 75 ? 'warn' : '';
 
@@ -3765,11 +3939,65 @@
       <div class="td-pop-body">
         <div class="td-field-block" style="flex-shrink:0;">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-            <span class="td-field-label">Context Spent (${ctxState.isExact ? 'Last Prompt' : 'Estimated'})</span>
+            <span class="td-field-label">Context Breakdown (${ctxState.isExact ? 'Last Prompt' : 'Estimated'})</span>
             <span style="font-size:11.5px;font-weight:600;color:var(--td-text);flex-shrink:0;">${ctxState.isExact ? '' : '~'}${formatTokens(used)} / ${formatTokens(max)} (${pct}%)</span>
           </div>
-          <div class="td-ctx-track" style="height:6px;">
-            <div class="td-ctx-fill ${fillClass}" style="width:${pct}%;"></div>
+          <div class="td-bd-bar">
+            ${breakdown.segments.map(seg => {
+              const w = Math.min(100, (seg.tokens / breakdown.max) * 100);
+              return w > 0.2 ? `<div class="td-bd-seg" style="width:${w.toFixed(2)}%;background:${seg.color};" title="${escapeHtml(seg.label)}: ~${formatTokens(seg.tokens)}"></div>` : '';
+            }).join('')}
+          </div>
+          <div class="td-bd-grid">
+            ${breakdown.segments.map(seg => {
+              const spct = Math.round((seg.tokens / breakdown.max) * 100);
+              return `
+                <div class="td-bd-row">
+                  <span class="td-bd-dot" style="background:${seg.color};"></span>
+                  <span class="td-bd-lbl">${escapeHtml(seg.label)}</span>
+                  <span class="td-bd-val">${formatTokens(seg.tokens)} <span class="td-bd-pct">(${spct}%)</span></span>
+                </div>
+              `;
+            }).join('')}
+            <div class="td-bd-row">
+              <span class="td-bd-dot" style="background:rgba(255,255,255,0.2);"></span>
+              <span class="td-bd-lbl">Free Space</span>
+              <span class="td-bd-val">${formatTokens(breakdown.freeTokens)} <span class="td-bd-pct">(${Math.round((breakdown.freeTokens / breakdown.max) * 100)}%)</span></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="td-acc" id="td-sim-prompts-acc" style="flex-shrink:0;">
+          <button type="button" class="td-acc-head" id="td-sim-prompts-toggle">
+            <span class="td-acc-head-left">
+              <span class="td-acc-caret">▶</span>
+              <span>Similar / Duplicate Prompts</span>
+            </span>
+            <span class="td-pop-count" style="${similarPrompts.length ? 'background:rgba(245,158,11,0.22);color:#fcd34d;' : ''}">${similarPrompts.length ? `${similarPrompts.length} found` : 'Clean'}</span>
+          </button>
+          <div class="td-acc-body" style="max-height:185px;overflow-y:auto;">
+            ${
+              similarPrompts.length === 0
+                ? `<div class="td-pop-empty" style="padding:8px;">No overlapping enabled prompts detected (≥45% similarity).</div>`
+                : similarPrompts.map((m, idx) => `
+                    <div class="td-dup-card">
+                      <div class="td-dup-head">
+                        <span class="td-dup-badge ${m.pct >= 70 ? 'high' : 'mid'}">${m.pct}% similar</span>
+                        <span style="font-size:10px;color:var(--td-muted);">~${formatTokens(m.a.tokens + m.b.tokens)} tok combined</span>
+                      </div>
+                      <div class="td-dup-pair">
+                        <button type="button" class="td-dup-link" data-dup-idx="${idx}" data-side="a" title="Open in Prompt Manager">
+                          <span class="td-dup-name">${escapeHtml(m.a.name)}</span>
+                          <span class="td-block-go">↗</span>
+                        </button>
+                        <button type="button" class="td-dup-link" data-dup-idx="${idx}" data-side="b" title="Open in Prompt Manager">
+                          <span class="td-dup-name">${escapeHtml(m.b.name)}</span>
+                          <span class="td-block-go">↗</span>
+                        </button>
+                      </div>
+                    </div>
+                  `).join('')
+            }
           </div>
         </div>
 
@@ -3827,6 +4055,21 @@
     document.getElementById('td-cache-reset')?.addEventListener('click', () => {
       resetCacheSession();
       notify('Cache analyzer baseline cleared.', 'Cache Analyzer', 'info');
+    });
+
+    document.getElementById('td-sim-prompts-toggle')?.addEventListener('click', () => {
+      document.getElementById('td-sim-prompts-acc')?.classList.toggle('open');
+    });
+
+    pop.querySelectorAll('.td-dup-link[data-dup-idx]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const idx = parseInt(btn.dataset.dupIdx, 10);
+        const side = btn.dataset.side;
+        const match = similarPrompts[idx];
+        if (match && match[side]?.prompt) {
+          openPromptManagerDrawer(match[side].prompt);
+        }
+      });
     });
 
     document.getElementById('td-warm-btn')?.addEventListener('click', (e) => {
